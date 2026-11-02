@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { FAMILIES, FEATURES, validateRecords, selectGraph, assignLayers, reduceCrossings, countCrossings, buildTreeLayout, buildFeatureLayout, buildReadableTreeLayout, buildSummaryLayout, featureValue, edgePath } from '../layout.js';
+
+const records = readFileSync(new URL('../music_genres_taxonomy.jsonl', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse);
+const selectedRecords = records.filter(row => FAMILIES.some(f => f.id === row.root_genre_id));
+
+test('the full source is valid and the three families retain every real relationship', () => {
+  assert.equal(validateRecords(records).size, 1658);
+  const graph = selectGraph(records, { variants: 'all' });
+  assert.equal(graph.nodes.length, 633);
+  assert.equal(graph.edges.length, 630);
+  assert.equal(graph.nodes.filter(n => n.level === 1).length, 75);
+  const original = new Map(records.map(row => [row.genre_id, row]));
+  for (const edge of graph.edges) assert.equal(original.get(edge.target).parent_genre_id, edge.source);
+});
+
+test('filtering preserves ancestors, retains direct subgenres, and handles empty selections', () => {
+  assert.equal(selectGraph(records, { variants: 'subgenres' }).nodes.length, 78);
+  assert.equal(selectGraph(records, { variants: 'tagged' }).nodes.length, 330);
+  const search = selectGraph(records, { query: 'French House' });
+  assert.equal(search.matchedIds.size, 1);
+  assert.deepEqual(search.nodes.map(n => n.name).sort(), ['Electronic', 'French House', 'House']);
+  assert.equal(search.edges.length, 2);
+  const focused = selectGraph(records, { variants: 'all', focusId: 'electronic__house' });
+  assert(focused.nodes.every(n => n.id === 'electronic' || n.id === 'electronic__house' || n.parent_genre_id === 'electronic__house'));
+  assert.equal(selectGraph(records, { families: [] }).nodes.length, 0);
+  assert.equal(selectGraph(records, { query: 'a genre that does not exist' }).nodes.length, 0);
+});
+
+test('longest-path layers handle multiple parents and normalize edges spanning layers', () => {
+  const graph = { nodes: ['a', 'b', 'c', 'd'].map(id => ({ id })), edges: [{ source: 'a', target: 'b' }, { source: 'b', target: 'c' }, { source: 'a', target: 'c' }, { source: 'c', target: 'd' }] };
+  const layered = assignLayers(graph);
+  assert.equal(layered.byId.get('d').layer, 3);
+  assert.equal(layered.nodes.filter(n => n.dummy).length, 1);
+  for (const edge of layered.segments) assert.equal(layered.byId.get(edge.target).layer - layered.byId.get(edge.source).layer, 1);
+  assert.deepEqual(layered.routes.find(e => e.source === 'a' && e.target === 'c').route.filter(id => !id.startsWith('__dummy')), ['a', 'c']);
+  assert.throws(() => assignLayers({ nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ source: 'a', target: 'b' }, { source: 'b', target: 'a' }] }), /acyclic/);
+});
+
+test('barycenter sweeps remove a deliberately crossed pair and never worsen source ordering', () => {
+  const graph = { nodes: ['a', 'b', 'c', 'd'].map(id => ({ id })), edges: [{ source: 'a', target: 'd' }, { source: 'b', target: 'c' }] };
+  const result = reduceCrossings(assignLayers(graph));
+  assert.equal(result.beforeCrossings, 1);
+  assert.equal(result.afterCrossings, 0);
+  assert.equal(countCrossings(result.layers, result.segments), 0);
+  for (const variants of ['subgenres', 'tagged', 'all']) {
+    const layout = buildTreeLayout(selectGraph(records, { variants }));
+    assert(layout.afterCrossings <= layout.beforeCrossings);
+    for (const layer of layout.layers) for (let i = 1; i < layer.length; i++) assert(layout.byId.get(layer[i]).y - layout.byId.get(layer[i - 1]).y >= 33.999);
+    for (const edge of layout.edges) assert(layout.byId.get(edge.source).x < layout.byId.get(edge.target).x);
+  }
+});
+
+test('decade parsing never invents dates, regions, or inherited convenience metadata', () => {
+  assert.equal(featureValue({ era: '70s' }, 'year'), 1970);
+  assert.equal(featureValue({ era: '2000s' }, 'year'), 2000);
+  assert.equal(featureValue({ era: '' }, 'year'), null);
+  assert.equal(featureValue({ name: 'French Hip Hop', region: '' }, 'region'), null);
+  assert.equal(featureValue({ bpm_min: 0 }, 'bpm_min'), null);
+  assert.equal(featureValue({ tags_mood: 'happy,sad' }, 'mood'), 'happy');
+  assert.equal(selectedRecords.filter(n => n.region && n.era).length, 0);
+});
+
+test('every feature pair preserves data membership and produces finite, non-overlapping positions', () => {
+  const graph = selectGraph(records);
+  const features = Object.keys(FEATURES).filter(key => key !== 'order');
+  for (const x of features) for (const y of features) {
+    const layout = buildFeatureLayout(graph, x, y);
+    const occupied = new Set();
+    assert.equal(layout.nodes.length, graph.nodes.length);
+    for (const node of layout.nodes) {
+      assert(Number.isFinite(node.x) && Number.isFinite(node.y));
+      assert(node.x > 0 && node.x < layout.width && node.y > 0 && node.y < layout.height);
+      assert.equal(node.xValue, featureValue(node, x));
+      assert.equal(node.yValue, featureValue(node, y));
+      const bx = layout.bandsX.find(b => b.value === node.xValue), by = layout.bandsY.find(b => b.value === node.yValue);
+      assert(node.x >= bx.start && node.x <= bx.start + bx.size);
+      assert(node.y >= by.start && node.y <= by.start + by.size);
+      const coordinate = `${node.x},${node.y}`;
+      assert(!occupied.has(coordinate), `Duplicate position in ${x} × ${y}`);
+      occupied.add(coordinate);
+    }
+  }
+});
+
+test('empty graphs and expanded labels remain valid', () => {
+  for (const layout of [buildTreeLayout(selectGraph(records, { families: [] })), buildFeatureLayout(selectGraph(records, { families: [] }), 'year', 'region')]) {
+    assert.equal(layout.nodes.length, 0);
+    assert(Number.isFinite(layout.width) && Number.isFinite(layout.height));
+  }
+  const graph = selectGraph(records, { variants: 'all' });
+  const layout = buildFeatureLayout(graph, 'year', 'region', { allLabels: true });
+  assert.equal(layout.nodes.length, 633);
+  for (const edge of layout.edges) assert(!edgePath(layout.byId.get(edge.source), layout.byId.get(edge.target)).includes('NaN'));
+});
+
+test('schema validation detects duplicate records and dangling parent references', () => {
+  assert.throws(() => validateRecords([records[0], records[0]]), /Duplicate/);
+  assert.throws(() => validateRecords([{ ...records[0], parent_genre_id: 'missing' }]), /Missing parent/);
+});
+
+test('the readable overview separates families and keeps all 75 subgenres at fixed spacing', () => {
+  const graph = selectGraph(records, { variants: 'subgenres' });
+  const layout = buildReadableTreeLayout(graph, 1300);
+  assert.equal(layout.nodes.length, 78);
+  assert.equal(layout.panels.length, 3);
+  assert.equal(layout.nodes.filter(n => n.level === 1).length, 75);
+  for (const [index, panel] of layout.panels.entries()) {
+    const nodes = layout.nodes.filter(n => n.panelIndex === index);
+    assert(nodes.every(n => n.root_genre_id === panel.id));
+    for (const layer of [0, 1]) {
+      const ordered = nodes.filter(n => n.layer === layer).sort((a, b) => a.y - b.y);
+      for (let i = 1; i < ordered.length; i++) assert(ordered[i].y - ordered[i - 1].y >= 27.8);
+    }
+  }
+  assert(layout.afterCrossings <= layout.beforeCrossings);
+});
+
+test('grouped feature cells account for every record exactly once without inventing joint tags', () => {
+  const graph = selectGraph(records);
+  const layout = buildSummaryLayout(graph, 'year', 'region');
+  assert.equal(layout.cells.length, 27);
+  assert.equal(layout.cells.reduce((sum, cell) => sum + cell.nodes.length, 0), 330);
+  assert.equal(new Set(layout.cells.flatMap(cell => cell.nodes.map(n => n.id))).size, 330);
+  assert(layout.cells.every(cell => cell.xValue === null || cell.yValue === null));
+  for (const cell of layout.cells) for (const node of cell.nodes) {
+    assert.equal(featureValue(node, 'year'), cell.xValue);
+    assert.equal(featureValue(node, 'region'), cell.yValue);
+  }
+  assert.equal(buildSummaryLayout(selectGraph(records, { families: [] }), 'year', 'region').cells.length, 0);
+});

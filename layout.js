@@ -1,0 +1,334 @@
+// No generated history: graph edges and feature values come directly from the JSONL.
+export const FAMILIES = [
+  { id: 'rock', name: 'Rock', color: '#edaa73' },
+  { id: 'hip_hop', name: 'Hip Hop', color: '#ee8ca9' },
+  { id: 'electronic', name: 'Electronic', color: '#73d0c3' },
+];
+
+export const FEATURES = {
+  year: { label: 'Year · decade tag', short: 'Year', caption: 'YEAR / DECADE TAG' },
+  region: { label: 'Region', short: 'Region', caption: 'REGION TAG' },
+  depth: { label: 'Hierarchy level', short: 'Hierarchy', caption: 'HIERARCHY LAYER' },
+  family: { label: 'Main genre', short: 'Main genre', caption: 'MAIN GENRE' },
+  bpm_min: { label: 'Min. tempo (BPM)', short: 'Min. BPM', caption: 'MINIMUM BPM / APPROXIMATE' },
+  bpm_max: { label: 'Max. tempo (BPM)', short: 'Max. BPM', caption: 'MAXIMUM BPM / APPROXIMATE' },
+  mood: { label: 'Mood · first tag', short: 'Mood', caption: 'FIRST LISTED MOOD TAG' },
+  context: { label: 'Context · first tag', short: 'Context', caption: 'FIRST LISTED CONTEXT TAG' },
+  order: { label: 'Sugiyama order', short: 'Layout order', caption: 'CROSSING-REDUCED ORDER' },
+};
+
+export function validateRecords(records) {
+  if (!Array.isArray(records) || !records.length) throw new Error('The dataset is empty.');
+  const byId = new Map();
+  for (const row of records) {
+    if (!row.genre_id || !row.name || !Number.isInteger(row.level) || row.level < 0) throw new Error('A genre record is missing required fields.');
+    if (byId.has(row.genre_id)) throw new Error(`Duplicate genre ID: ${row.genre_id}`);
+    byId.set(row.genre_id, row);
+  }
+  for (const row of records) {
+    if (row.parent_genre_id && !byId.has(row.parent_genre_id)) throw new Error(`Missing parent for ${row.genre_id}`);
+    if (!byId.has(row.root_genre_id)) throw new Error(`Missing root for ${row.genre_id}`);
+  }
+  return byId;
+}
+
+export function selectGraph(records, { families = FAMILIES.map(f => f.id), variants = 'tagged', query = '', focusId = '' } = {}) {
+  const selected = new Set(families);
+  const all = new Map(records.map(row => [row.genre_id, row]));
+  const descendants = new Set();
+  if (focusId) {
+    descendants.add(focusId);
+    const children = new Map();
+    for (const row of records) {
+      if (!children.has(row.parent_genre_id)) children.set(row.parent_genre_id, []);
+      children.get(row.parent_genre_id).push(row.genre_id);
+    }
+    const queue = [focusId];
+    for (let i = 0; i < queue.length; i++) for (const id of children.get(queue[i]) || []) { if (!descendants.has(id)) { descendants.add(id); queue.push(id); } }
+  }
+  const eligible = records.filter(row => selected.has(row.root_genre_id) &&
+    (row.level <= 1 || variants === 'all' || (variants === 'tagged' && (row.region || row.era))) &&
+    (!focusId || descendants.has(row.genre_id)));
+  const q = query.trim().toLocaleLowerCase();
+  const matches = eligible.filter(row => !q || [row.name, row.aliases, row.region, row.era].some(value => String(value || '').toLocaleLowerCase().includes(q)));
+  const included = new Set(matches.map(row => row.genre_id));
+  for (const row of matches) {
+    let parent = row.parent_genre_id;
+    const seen = new Set([row.genre_id]);
+    while (parent) {
+      if (seen.has(parent)) throw new Error('A cycle was found in the genre taxonomy.');
+      seen.add(parent);
+      included.add(parent);
+      parent = all.get(parent)?.parent_genre_id;
+    }
+  }
+  const nodes = records.filter(row => included.has(row.genre_id)).map(row => ({ ...row, id: row.genre_id }));
+  const edges = nodes.filter(node => included.has(node.parent_genre_id)).map(node => ({ source: node.parent_genre_id, target: node.id }));
+  return { nodes, edges, matchedIds: new Set(matches.map(row => row.genre_id)), query: q };
+}
+
+// STEP 1. Topological longest-path layering. Normalize long edges with dummy nodes.
+export function assignLayers(graph) {
+  const nodes = graph.nodes.map(node => ({ ...node, layer: 0 }));
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const incoming = new Map(nodes.map(node => [node.id, 0]));
+  const outgoing = new Map(nodes.map(node => [node.id, []]));
+  for (const edge of graph.edges) {
+    if (!byId.has(edge.source) || !byId.has(edge.target)) throw new Error('An edge references an unknown node.');
+    incoming.set(edge.target, incoming.get(edge.target) + 1);
+    outgoing.get(edge.source).push(edge.target);
+  }
+  const queue = nodes.filter(node => incoming.get(node.id) === 0).map(node => node.id);
+  for (let i = 0; i < queue.length; i++) {
+    const source = byId.get(queue[i]);
+    for (const target of outgoing.get(source.id)) {
+      byId.get(target).layer = Math.max(byId.get(target).layer, source.layer + 1);
+      incoming.set(target, incoming.get(target) - 1);
+      if (incoming.get(target) === 0) queue.push(target);
+    }
+  }
+  if (queue.length !== nodes.length) throw new Error('Sugiyama layering requires an acyclic graph.');
+  const segments = [];
+  const routes = [];
+  for (const [edgeIndex, edge] of graph.edges.entries()) {
+    let previous = edge.source;
+    const route = [edge.source];
+    for (let rank = byId.get(edge.source).layer + 1; rank < byId.get(edge.target).layer; rank++) {
+      const id = `__dummy_${edgeIndex}_${rank}`;
+      const dummy = { id, layer: rank, dummy: true, root_genre_id: byId.get(edge.source).root_genre_id };
+      nodes.push(dummy);
+      byId.set(id, dummy);
+      segments.push({ source: previous, target: id });
+      previous = id;
+      route.push(id);
+    }
+    segments.push({ source: previous, target: edge.target });
+    routes.push({ ...edge, route: [...route, edge.target] });
+  }
+  const layers = [];
+  for (const node of nodes) (layers[node.layer] ||= []).push(node.id);
+  return { ...graph, nodes, byId, layers, segments, routes };
+}
+
+export function countCrossings(layers, edges) {
+  const position = new Map();
+  const rank = new Map();
+  layers.forEach((layer, r) => layer.forEach((id, i) => { position.set(id, i); rank.set(id, r); }));
+  const groups = new Map();
+  for (const edge of edges) {
+    const r = rank.get(edge.source);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(edge);
+  }
+  let crossings = 0;
+  for (const group of groups.values()) for (let i = 0; i < group.length; i++) for (let j = i + 1; j < group.length; j++) {
+    const a = group[i], b = group[j];
+    if ((position.get(a.source) - position.get(b.source)) * (position.get(a.target) - position.get(b.target)) < 0) crossings++;
+  }
+  return crossings;
+}
+
+// STEP 2. Alternate downward/upward barycenter sweeps. Retain the best ordering.
+export function reduceCrossings(layered, sweeps = 12) {
+  let layers = layered.layers.map(layer => [...layer]);
+  const beforeCrossings = countCrossings(layers, layered.segments);
+  let best = layers.map(layer => [...layer]);
+  let bestCount = beforeCrossings;
+  const parents = new Map(layered.nodes.map(node => [node.id, []]));
+  const children = new Map(layered.nodes.map(node => [node.id, []]));
+  for (const edge of layered.segments) { parents.get(edge.target).push(edge.source); children.get(edge.source).push(edge.target); }
+  for (let sweep = 0; sweep < sweeps; sweep++) {
+    const down = sweep % 2 === 0;
+    const positions = new Map();
+    layers.forEach(layer => layer.forEach((id, i) => positions.set(id, i)));
+    for (let r = down ? 1 : layers.length - 2; down ? r < layers.length : r >= 0; r += down ? 1 : -1) {
+      const old = new Map(layers[r].map((id, i) => [id, i]));
+      const neighbors = down ? parents : children;
+      const barycenter = id => {
+        const adjacent = neighbors.get(id);
+        return adjacent.length ? adjacent.reduce((sum, n) => sum + positions.get(n), 0) / adjacent.length : old.get(id);
+      };
+      layers[r].sort((a, b) => barycenter(a) - barycenter(b) || old.get(a) - old.get(b));
+      layers[r].forEach((id, i) => positions.set(id, i));
+    }
+    const crossings = countCrossings(layers, layered.segments);
+    if (crossings < bestCount) { bestCount = crossings; best = layers.map(layer => [...layer]); }
+    if (bestCount === 0) break;
+  }
+  const order = new Map();
+  best.forEach(layer => layer.forEach((id, i) => order.set(id, i)));
+  return { ...layered, layers: best, order, beforeCrossings, afterCrossings: bestCount, parents, children };
+}
+
+export function optimizeGraph(graph) { return reduceCrossings(assignLayers(graph)); }
+
+// STEP 3. Preserve each layer's order, center parents, and compact without overlap.
+export function buildTreeLayout(graph) {
+  const optimized = optimizeGraph(graph);
+  if (!optimized.nodes.length) return { ...optimized, width: 1000, height: 600, mode: 'tree', bandsX: [], bandsY: [] };
+  const positions = new Map();
+  for (let r = optimized.layers.length - 1; r >= 0; r--) {
+    const layer = optimized.layers[r];
+    const targets = layer.map((id, i) => {
+      const children = optimized.children.get(id);
+      return children.length ? children.reduce((sum, child) => sum + positions.get(child), 0) / children.length : i * 34 + 90;
+    });
+    for (let i = 1; i < targets.length; i++) targets[i] = Math.max(targets[i], targets[i - 1] + 34);
+    const desiredMean = layer.length ? layer.reduce((sum, id, i) => {
+      const children = optimized.children.get(id);
+      return sum + (children.length ? children.reduce((s, child) => s + positions.get(child), 0) / children.length : i * 34 + 90);
+    }, 0) / layer.length : 0;
+    const shift = targets.length ? targets.reduce((a, b) => a + b, 0) / targets.length - desiredMean : 0;
+    layer.forEach((id, i) => positions.set(id, targets[i] - shift));
+  }
+  const min = Math.min(...positions.values());
+  const nodes = optimized.nodes.map(node => ({ ...node, x: 170 + node.layer * 480, y: positions.get(node.id) - min + 120 }));
+  return { ...optimized, nodes, byId: new Map(nodes.map(node => [node.id, node])), width: Math.max(1100, optimized.layers.length * 480 + 80), height: Math.max(500, Math.max(...nodes.map(node => node.y)) + 90), mode: 'tree', bandsX: [], bandsY: [] };
+}
+
+// Draw each family as its own readable layered diagram. Coordinates are never
+// compressed to fit the screen: longer trees use the chart's scroll area.
+export function buildReadableTreeLayout(graph, availableWidth = 1200) {
+  const families = FAMILIES.filter(f => graph.nodes.some(node => node.root_genre_id === f.id));
+  const panels = [], nodes = [], routes = [], edges = [], segments = [];
+  const layers = [], parents = new Map(), children = new Map();
+  let offset = 0, height = 420, beforeCrossings = 0, afterCrossings = 0;
+  for (const family of families) {
+    const familyNodes = graph.nodes.filter(node => node.root_genre_id === family.id);
+    const ids = new Set(familyNodes.map(node => node.id));
+    const tree = buildTreeLayout({ nodes: familyNodes, edges: graph.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)) });
+    const tierCount = tree.layers.length;
+    const labelWidths = tree.layers.map(layer => Math.max(0, ...layer.map(id => tree.byId.get(id).level === 0 ? 0 : (tree.byId.get(id).name || '').length * 8.2 + 24)));
+    const tierPositions = [32];
+    for (let rank = 1; rank < tierCount; rank++) tierPositions.push(tierPositions[rank - 1] + (rank === 1 ? 105 : labelWidths[rank - 1] + 65));
+    const minWidth = Math.max(350, tierPositions.at(-1) + labelWidths.at(-1) + 60);
+    const width = Math.max(minWidth, (availableWidth - 32) / families.length);
+    if (tierCount > 2) for (let rank = 1; rank < tierCount; rank++) tierPositions[rank] += (width - minWidth) * rank / (tierCount - 1);
+    for (const node of tree.nodes) nodes.push({ ...node, x: offset + tierPositions[node.layer], y: 128 + (node.y - 120) * .82, panelIndex: panels.length });
+    panels.push({ ...family, start: offset, size: width, subgenreCount: familyNodes.filter(n => n.level === 1).length, variantCount: familyNodes.filter(n => n.level === 2).length });
+    tree.layers.forEach((layer, rank) => (layers[rank] ||= []).push(...layer));
+    for (const [id, value] of tree.parents) parents.set(id, value);
+    for (const [id, value] of tree.children) children.set(id, value);
+    routes.push(...tree.routes); edges.push(...tree.edges); segments.push(...tree.segments);
+    beforeCrossings += tree.beforeCrossings; afterCrossings += tree.afterCrossings;
+    height = Math.max(height, 128 + (tree.height - 120) * .82);
+    offset += width;
+  }
+  return { ...graph, nodes, byId: new Map(nodes.map(node => [node.id, node])), routes, edges, segments, layers, parents, children, beforeCrossings, afterCrossings, panels, width: Math.max(700, offset + 24), height, mode: 'tree' };
+}
+
+// Aggregate records with identical feature pairs into one clearly labeled cell.
+// A record still retains its exact metadata and can be inspected individually.
+export function buildSummaryLayout(graph, xFeature, yFeature, availableWidth = 1200) {
+  const optimized = optimizeGraph(graph);
+  const realNodes = optimized.nodes.filter(node => !node.dummy);
+  const values = feature => [...new Set(realNodes.map(node => featureValue(node, feature)))].sort((a, b) => {
+    if (a === null) return -1;
+    if (b === null) return 1;
+    return typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
+  });
+  const xs = values(xFeature), ys = values(yFeature);
+  const columnWidth = Math.max(140, (availableWidth - 210) / Math.max(1, xs.length));
+  const bandsX = xs.map((value, i) => ({ value, label: featureLabel(value, xFeature), start: 175 + i * columnWidth, size: columnWidth }));
+  const bandsY = ys.map((value, i) => ({ value, label: featureLabel(value, yFeature), start: 105 + i * 58, size: 58 }));
+  const cellsByKey = new Map(), nodes = [];
+  for (const node of realNodes) {
+    const xValue = featureValue(node, xFeature), yValue = featureValue(node, yFeature);
+    const key = JSON.stringify([xValue, yValue]);
+    const bx = bandsX.find(b => b.value === xValue), by = bandsY.find(b => b.value === yValue);
+    const positioned = { ...node, x: bx.start + bx.size / 2, y: by.start + by.size / 2, xValue, yValue, cellKey: key };
+    nodes.push(positioned);
+    if (!cellsByKey.has(key)) cellsByKey.set(key, { key, xValue, yValue, x: positioned.x, y: positioned.y, width: bx.size - 18, nodes: [], label: `${bx.label} × ${by.label}` });
+    cellsByKey.get(key).nodes.push(positioned);
+  }
+  const cells = [...cellsByKey.values()];
+  return { ...optimized, nodes, byId: new Map(nodes.map(node => [node.id, node])), cells, cellsByKey, bandsX, bandsY, width: Math.max(700, 205 + xs.length * columnWidth), height: Math.max(420, 145 + ys.length * 58), mode: 'summary', xFeature, yFeature };
+}
+
+export function featureValue(node, feature) {
+  if (feature === 'year') {
+    const era = String(node.era || '').trim();
+    if (/^\d{4}s$/.test(era)) return Number(era.slice(0, 4));
+    if (/^\d{2}s$/.test(era)) { const n = Number(era.slice(0, 2)); return n >= 30 ? 1900 + n : 2000 + n; }
+    return null;
+  }
+  if (feature === 'region') return node.region?.trim() || null;
+  if (feature === 'depth') return node.level;
+  if (feature === 'family') return node.root_name;
+  if (feature === 'bpm_min' || feature === 'bpm_max') return Number(node[feature]) > 0 ? Number(node[feature]) : null;
+  if (feature === 'mood' || feature === 'context') return node[feature === 'mood' ? 'tags_mood' : 'tags_context']?.split(',')[0].trim() || null;
+  if (feature === 'order') return '__order__';
+  throw new Error(`Unknown feature: ${feature}`);
+}
+
+function featureLabel(value, feature) {
+  if (value === null) return 'Not specified';
+  if (feature === 'year') return `${value}s`;
+  if (feature === 'depth') return ['Main genres', 'Subgenres', 'Expanded variants'][value] || `Layer ${value}`;
+  if (feature === 'order') return 'Optimized node order';
+  return String(value).replace(/^./, c => c.toUpperCase());
+}
+
+// In feature mode, a cell is an honest pair of values. Its internal offsets carry no data.
+export function buildFeatureLayout(graph, xFeature, yFeature, { allLabels = false } = {}) {
+  const optimized = optimizeGraph(graph);
+  const realNodes = optimized.nodes.filter(node => !node.dummy);
+  const values = feature => [...new Set(realNodes.map(node => featureValue(node, feature)))].sort((a, b) => {
+    if (a === null) return -1;
+    if (b === null) return 1;
+    return typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b));
+  });
+  const xs = values(xFeature), ys = values(yFeature);
+  const key = value => value === null ? '__missing__' : String(value);
+  const cells = new Map();
+  for (const node of realNodes) {
+    const cellKey = JSON.stringify([key(featureValue(node, xFeature)), key(featureValue(node, yFeature))]);
+    if (!cells.has(cellKey)) cells.set(cellKey, []);
+    cells.get(cellKey).push(node);
+  }
+  const spacingX = allLabels ? 190 : 56;
+  const spacingY = allLabels ? 34 : 27;
+  let offsetX = 190;
+  const bandsX = xs.map(value => {
+    const width = xFeature === 'order' ? 1100 : value === null ? (allLabels ? 850 : 620) : allLabels ? 430 : 210;
+    const band = { value, label: featureLabel(value, xFeature), start: offsetX, size: width };
+    offsetX += width;
+    return band;
+  });
+  let offsetY = 105;
+  const bandsY = ys.map(value => {
+    let rows = 1;
+    for (const x of bandsX) {
+      const cell = cells.get(JSON.stringify([key(x.value), key(value)])) || [];
+      rows = Math.max(rows, Math.ceil(cell.length / Math.max(1, Math.floor((x.size - 50) / spacingX))));
+    }
+    const height = Math.max(66, rows * spacingY + 45);
+    const band = { value, label: featureLabel(value, yFeature), start: offsetY, size: height };
+    offsetY += height;
+    return band;
+  });
+  const nodes = [];
+  const rootOrder = new Map((optimized.layers[0] || []).map((id, i) => [optimized.byId.get(id).root_genre_id, i]));
+  for (const y of bandsY) for (const x of bandsX) {
+    const cell = cells.get(JSON.stringify([key(x.value), key(y.value)])) || [];
+    cell.sort((a, b) => (rootOrder.get(a.root_genre_id) - rootOrder.get(b.root_genre_id)) || a.layer - b.layer || (optimized.order.get(a.id) - optimized.order.get(b.id)));
+    const columns = Math.max(1, Math.floor((x.size - 50) / spacingX));
+    const rows = Math.ceil(cell.length / columns);
+    cell.forEach((node, i) => nodes.push({ ...node,
+      x: x.start + 30 + (i % columns) * ((x.size - 60) / Math.max(1, columns - 1)),
+      y: y.start + (y.size - Math.max(0, rows - 1) * spacingY) / 2 + Math.floor(i / columns) * spacingY,
+      xValue: x.value, yValue: y.value,
+    }));
+  }
+  return { ...optimized, nodes, byId: new Map(nodes.map(node => [node.id, node])), width: Math.max(700, offsetX + 60), height: Math.max(420, offsetY + 75), bandsX, bandsY, mode: 'feature', xFeature, yFeature };
+}
+
+export function edgePath(source, target, { tree = false } = {}) {
+  if (tree || Math.abs(target.x - source.x) > 80) {
+    const bend = Math.max(50, Math.abs(target.x - source.x) * 0.48);
+    const direction = target.x >= source.x ? 1 : -1;
+    return `M${source.x},${source.y} C${source.x + bend * direction},${source.y} ${target.x - bend * direction},${target.y} ${target.x},${target.y}`;
+  }
+  const bend = Math.min(100, Math.max(28, Math.abs(target.y - source.y) * .28));
+  return `M${source.x},${source.y} C${source.x + bend},${source.y} ${target.x + bend},${target.y} ${target.x},${target.y}`;
+}
