@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FAMILIES, FEATURES, validateRecords, selectGraph, assignLayers, reduceCrossings, countCrossings, buildTreeLayout, buildFeatureLayout, buildReadableTreeLayout, buildSummaryLayout, featureValue, edgePath } from '../layout.js';
+import { FAMILIES, FEATURES, validateRecords, selectGraph, assignLayers, reduceCrossings, countCrossings, buildTreeLayout, buildFeatureLayout, buildReadableTreeLayout, buildSummaryLayout, featureValue, edgePath, NODE_GAP, ROUTE_GAP, ROUTE_TO_NODE_GAP } from '../layout.js';
 
 const records = readFileSync(new URL('../music_genres_taxonomy.jsonl', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse);
 const selectedRecords = records.filter(row => FAMILIES.some(f => f.id === row.root_genre_id));
@@ -40,6 +40,23 @@ test('longest-path layers handle multiple parents and normalize edges spanning l
   for (const edge of layered.segments) assert.equal(layered.byId.get(edge.target).layer - layered.byId.get(edge.source).layer, 1);
   assert.deepEqual(layered.routes.find(e => e.source === 'a' && e.target === 'c').route.filter(id => !id.startsWith('__dummy')), ['a', 'c']);
   assert.throws(() => assignLayers({ nodes: [{ id: 'a' }, { id: 'b' }], edges: [{ source: 'a', target: 'b' }, { source: 'b', target: 'a' }] }), /acyclic/);
+});
+
+test('long edges from one parent share routing points, which take only a narrow lane', () => {
+  // r -> m -> {x, y, z}; r also links directly to x, y and z (each skipping layer 1).
+  const ids = ['r', 'm', 'x', 'y', 'z', 'q'];
+  const edges = [{ source: 'r', target: 'm' }, { source: 'r', target: 'q' }, ...['x', 'y', 'z'].flatMap(id => [{ source: 'm', target: id }, { source: 'r', target: id }])];
+  const layered = assignLayers({ nodes: ids.map(id => ({ id })), edges });
+  const dummies = layered.nodes.filter(n => n.dummy);
+  assert.equal(dummies.length, 1, 'three skipped-layer edges from r share one routing point');
+  for (const id of ['x', 'y', 'z']) assert.deepEqual(layered.routes.find(e => e.source === 'r' && e.target === id).route, ['r', dummies[0].id, id]);
+  assert.equal(new Set(layered.segments.map(s => `${s.source}>${s.target}`)).size, layered.segments.length, 'segments are not duplicated');
+  const tree = buildTreeLayout({ nodes: ids.map(id => ({ id })), edges });
+  const layer1 = tree.layers[1].map(id => tree.byId.get(id).y);
+  const span = Math.max(...layer1) - Math.min(...layer1);
+  // Layer 1 holds two genres (m, q) and one routing point: one label gap plus one narrow lane.
+  assert(Math.abs(span - (NODE_GAP + ROUTE_TO_NODE_GAP)) < 1e-6, `routing point adds only a narrow lane (span ${span})`);
+  assert(ROUTE_GAP < ROUTE_TO_NODE_GAP && ROUTE_TO_NODE_GAP < NODE_GAP);
 });
 
 test('barycenter sweeps remove a deliberately crossed pair and never worsen source ordering', () => {
@@ -150,4 +167,24 @@ test('every main genre can be selected independently with all its source descend
     const summary = buildSummaryLayout(graph, 'year', 'region');
     assert.equal(summary.cells.reduce((sum, cell) => sum + cell.nodes.length, 0), expected.length);
   }
+});
+
+test('layer placement keeps order and gaps, and moves nodes both ways towards their targets', async () => {
+  const { placeLayer } = await import('../layout.js');
+  // Unconstrained targets are met exactly.
+  assert.deepEqual(placeLayer([0, 100, 300], [34, 34]), [0, 100, 300]);
+  // Two nodes wanting the same spot share it symmetrically instead of one being pushed away.
+  assert.deepEqual(placeLayer([50, 50], [34]), [33, 67]);
+  // Order and minimum gaps always hold.
+  const placed = placeLayer([500, 10, 300, 20, 20], [34, 4, 14, 34]);
+  [34, 4, 14, 34].forEach((gap, i) => assert(placed[i + 1] - placed[i] >= gap - 1e-9));
+});
+
+test('a parent with many subgenres stays close to its siblings', () => {
+  // r has two leaf children a, b and a third child w with 12 subgenres of its own.
+  const ids = ['r', 'a', 'b', 'w', ...Array.from({ length: 12 }, (_, i) => `w${i}`)];
+  const edges = [{ source: 'r', target: 'a' }, { source: 'r', target: 'b' }, { source: 'r', target: 'w' }, ...ids.slice(4).map(id => ({ source: 'w', target: id }))];
+  const tree = buildTreeLayout({ nodes: ids.map(id => ({ id })), edges });
+  const ys = tree.layers[1].map(id => tree.byId.get(id).y).sort((p, q) => p - q);
+  for (let i = 1; i < ys.length; i++) assert(ys[i] - ys[i - 1] < NODE_GAP * 3, `siblings stay near each other (gap ${ys[i] - ys[i - 1]})`);
 });

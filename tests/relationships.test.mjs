@@ -84,3 +84,29 @@ test('the global layout respects layers and routes skipped layers through dummy 
     for (const id of layout.layers.at(-1)) assert.equal(layout.children.get(id).length, 0);
   }
 });
+
+test('implied links are marked, hidden only on request, and their longer path stays visible', async () => {
+  const { createDataset } = await import('../datasets.js');
+  const enriched = createDataset('enriched', readFileSync(new URL('../genres_enriched.csv', import.meta.url), 'utf8')).catalog;
+  const edge = (source, target) => enriched.edges.find(e => e.source === source && e.target === target);
+  const rockIndie = edge('rock', 'rock__indie-rock');
+  assert.equal(rockIndie.implied, true);
+  assert.deepEqual(rockIndie.impliedVia, ['rock__alternative-rock']);
+  assert.equal(edge('rock__alternative-rock', 'rock__indie-rock').implied, false);
+  // Latin Pop's two parents are separate families, so neither link is implied.
+  const latinPop = enriched.recordToNodeId.get('pop__latin-pop');
+  assert(enriched.edges.filter(e => e.target === latinPop).every(e => !e.implied));
+
+  const shown = selectRelationshipGraph(enriched, { query: 'Indie Rock' });
+  const hidden = selectRelationshipGraph(enriched, { query: 'Indie Rock', hideImplied: true });
+  assert.equal(shown.hiddenImpliedCount, 0);
+  assert(shown.edges.includes(rockIndie));
+  assert(!hidden.edges.includes(rockIndie));
+  assert.equal(hidden.hiddenImpliedCount, shown.edges.length - hidden.edges.length);
+  assert.deepEqual(hidden.nodes.map(n => n.id), shown.nodes.map(n => n.id), 'hiding links never hides genres');
+  // Every genre that loses a link is still reachable from that parent through the visible edges.
+  const visibleParents = new Map(hidden.nodes.map(n => [n.id, []]));
+  for (const e of hidden.edges) visibleParents.get(e.target).push(e.source);
+  const reaches = (from, to) => { const q = [to], seen = new Set(); while (q.length) { const id = q.pop(); if (id === from) return true; if (!seen.has(id)) { seen.add(id); q.push(...visibleParents.get(id)); } } return false; };
+  for (const e of shown.edges.filter(e => e.implied)) assert(reaches(e.source, e.target), `${e.source} still reaches ${e.target}`);
+});

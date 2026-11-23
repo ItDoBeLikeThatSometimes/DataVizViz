@@ -106,7 +106,6 @@ footer { display:flex; align-items:center; gap:22px; border-top:1px solid var(--
 .connection-legend span { display:flex; align-items:center; gap:9px; }
 .solid-edge-key,.derived-edge-key { display:inline-block; width:28px; border-top:2px solid #b9caa7; }
 .derived-edge-key { border-top-style:dashed; }
-.dummy-key { width:7px; height:7px; border-radius:50%; background:#9ca59b; display:inline-block; }
 .connected-layer-label { fill:#b6c5a6; font:11px Arial,sans-serif; letter-spacing:1px; }
 .parent-connections { display:grid; gap:8px; margin-top:17px; font-size:12px; }
 .parent-connections>span { color:var(--muted); font-size:10px; letter-spacing:1px; }
@@ -137,3 +136,12 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .axis-label { fill:#d1c6a5; font:21px Georgia,serif; }.axis-caption{fill:#b1b99e;font:14px Arial,sans-serif;letter-spacing:3px}.axis-grid{stroke:#8b967b;stroke-opacity:.13;stroke-dasharray:3 7}.band-label{fill:#a8b59c;font:15px Arial,sans-serif}.not-specified{fill:#baad89}.layer-header{fill:#b4a47b;font:12px Arial,sans-serif;letter-spacing:2px}
 @media(min-width:1400px){.intro{padding-top:52px}.intro-copy{max-width:530px}.explorer-toolbar{justify-content:flex-start}.reset-button{margin-left:18px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.graph-edge,.graph-node{transition:none}}
+
+/* Genres without any drawn link, listed outside the chart. */
+.unconnected { border-top:1px solid var(--line); padding:18px 0 24px; }
+.unconnected-heading h2 { margin:0 0 6px; font-weight:400; }
+.unconnected-heading p { margin:0 0 14px; font-size:12px; line-height:1.6; color:#a1ad97; max-width:830px; }
+.unconnected-list { display:flex; flex-wrap:wrap; gap:6px; max-height:260px; overflow:auto; padding-right:4px; }
+.unconnected-genre { display:inline-flex; align-items:baseline; gap:6px; padding:5px 10px; border:1px solid var(--line); border-radius:999px; background:#172019; color:#e5e4d4; font:inherit; font-size:12px; cursor:pointer; }
+.unconnected-genre small { color:#8f9a86; font-size:10px; }
+.unconnected-genre:hover, .unconnected-genre[aria-pressed="true"] { border-color:var(--gold); color:#fff; }

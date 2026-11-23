@@ -88,3 +88,49 @@ test('malformed enriched parent lists and unresolved references are rejected', (
   assert.throws(() => createDataset('enriched', fixture([...rows.slice(0, 2), { ...rows[2], extra_parent_ids: rows[2].genre_id, all_parent_ids: `rock|${rows[2].genre_id}` }])), /own parent/);
   assert.throws(() => createDataset('enriched', fixture([...rows.slice(0, 2), { ...rows[2], all_paths: '' }])), /all_paths/);
 });
+
+test('the MusicBrainz dataset keeps every genre, draws subgenre and fusion links, and lists influences', () => {
+  const config = DATASETS.find(d => d.id === 'musicbrainz');
+  const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const mb = createDataset('musicbrainz', read(config.file), read(config.relationsFile));
+  const relations = parseCsv(read(config.relationsFile));
+  const count = kind => relations.filter(r => r.relation === kind).length;
+  assert.equal(mb.records.length, parseCsv(read(config.file)).length);
+  assert.equal(mb.catalog.nodes.length, mb.records.length, 'genres are grouped by MusicBrainz ID, never merged by name');
+  assert.equal(mb.catalog.edges.filter(e => e.kind === 'taxonomy').length, count('subgenre_of'));
+  assert.equal(mb.catalog.edges.filter(e => e.kind === 'fusion').length, count('fusion_of'));
+  assert(!mb.catalog.edges.some(e => e.kind === 'enriched'));
+  const node = name => mb.catalog.nodes.find(n => n.name === name);
+  const parents = name => mb.catalog.parents.get(node(name).id).map(id => mb.catalog.byId.get(id).name).sort();
+  assert.deepEqual(parents('techno'), ['edm']);
+  assert.deepEqual(parents('jazz blues'), ['blues', 'jazz']);
+  assert.equal(node('techno').path, 'electronic > edm > techno');
+  assert(node('shoegaze').influenced_by.includes('dream pop'));
+  assert.match(node('techno').musicbrainz_url, /^https:\/\/musicbrainz\.org\/genre\/[0-9a-f-]{36}$/);
+  // Families: top-level genres that have subgenres, plus one group for genres without subgenre links.
+  const familyIds = new Set(mb.families.map(f => f.id));
+  assert(mb.records.every(r => familyIds.has(r.family_id)));
+  assert.equal(mb.families.at(-1).name, 'No subgenre parent');
+  assert(node('techno').familyIds.includes(node('electronic').id));
+  assert.throws(() => createDataset('musicbrainz', read(config.file)), /relations file/);
+});
+
+test('Hide unconnected genres removes only genres drawn without any arrow', async () => {
+  const { selectRelationshipGraph } = await import('../relationships.js');
+  const config = DATASETS.find(d => d.id === 'musicbrainz');
+  const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const { catalog, families } = createDataset('musicbrainz', read(config.file), read(config.relationsFile));
+  const all = { families: families.map(f => f.id), variants: 'all' };
+  const shown = selectRelationshipGraph(catalog, all), filtered = selectRelationshipGraph(catalog, { ...all, hideUnconnected: true });
+  const degree = id => catalog.parents.get(id).length + catalog.children.get(id).length;
+  const removed = shown.nodes.filter(n => !filtered.nodes.includes(n));
+  assert.equal(shown.nodes.length, catalog.nodes.length);
+  assert(removed.length > 0 && removed.every(n => degree(n.id) === 0));
+  assert(filtered.nodes.every(n => degree(n.id) > 0));
+  assert.equal(filtered.edges.length, shown.edges.length, 'no arrow is lost');
+  assert(filtered.nodes.some(n => n.name === 'jazz blues'), 'fusion genres without a subgenre parent stay');
+  // SoundStock datasets have no unconnected genres, so the filter changes nothing there.
+  const original = createDataset('original', source('original'));
+  const o = { families: original.families.map(f => f.id), variants: 'all' };
+  assert.equal(selectRelationshipGraph(original.catalog, { ...o, hideUnconnected: true }).nodes.length, selectRelationshipGraph(original.catalog, o).nodes.length);
+});

@@ -4,12 +4,16 @@ import { DATASETS, createDataset, splitPaths } from './datasets.js';
 
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
-const familyById = new Map(FAMILIES.map(f => [f.id, f]));
-const defaults = () => ({ datasetId: 'original', families: new Set(FAMILIES.map(f => f.id)), variants: 'subgenres', query: '', focusId: '', selectedId: '', sharedOnly: true, direction: 'down', showDummies: true });
+let activeDataset, records = [], relationCatalog, graph, layout, world, detailSourceId = '';
+let familyById = new Map(FAMILIES.map(f => [f.id, f]));
+const currentFamilies = () => activeDataset?.families || FAMILIES;
+const allFamilyIds = () => new Set(currentFamilies().map(f => f.id));
+const familyOf = node => node.family_id || node.root_genre_id;
+const defaults = () => ({ datasetId: 'original', families: allFamilyIds(), variants: 'subgenres', query: '', focusId: '', selectedId: '', sharedOnly: true, direction: 'down', hideImplied: false });
 const state = defaults();
 const chart = $('chart'), container = $('chart-container');
 const datasets = new Map();
-let activeDataset, records = [], relationCatalog, graph, layout, world, detailSourceId = '';
+let unconnected = [];
 let scale = 1, hoveredId = '', renderPending = false, searchTimer;
 let viewOffset = { x: 16, y: 16 };
 
@@ -20,7 +24,7 @@ function svgElement(tag, attrs = {}, content) {
   return element;
 }
 function label(parent, content, attrs = {}) { const element = svgElement('text', attrs, content); parent.append(element); return element; }
-function color(node) { return familyById.get(node.root_genre_id)?.color || '#c6c9aa'; }
+function color(node) { return familyById.get(familyOf(node))?.color || '#c6c9aa'; }
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 
 function initializeControls() {
@@ -29,22 +33,11 @@ function initializeControls() {
   }
   $('dataset-select').disabled = false;
   $('dataset-select').addEventListener('change', event => activateDataset(event.target.value));
-  for (const family of FAMILIES) {
-    const button = document.createElement('button');
-    button.className = 'family-pill'; button.style.setProperty('--family-color', family.color); button.dataset.family = family.id;
-    button.innerHTML = `<i aria-hidden="true"></i><span>${family.name}</span><span class="family-count">${records.filter(r => r.root_genre_id === family.id).length}</span>`;
-    button.addEventListener('click', () => {
-      if (state.families.has(family.id)) state.families.delete(family.id); else state.families.add(family.id);
-      if (state.focusId && !relationCatalog.byId.get(state.focusId)?.familyIds.some(id => state.families.has(id))) state.focusId = '';
-      render();
-    });
-    $('family-filters').append(button);
-  }
-  $('select-all-families').addEventListener('click', () => { state.families = new Set(FAMILIES.map(f => f.id)); state.focusId = ''; render(); });
+  $('select-all-families').addEventListener('click', () => { state.families = allFamilyIds(); state.focusId = ''; render(); });
   $('clear-families').addEventListener('click', () => { state.families.clear(); state.focusId = ''; render(); });
   $('variants').addEventListener('change', event => { state.variants = event.target.value; render(); });
   $('search').addEventListener('input', event => { state.query = event.target.value; if (state.query.trim()) state.sharedOnly = false; clearTimeout(searchTimer); searchTimer = setTimeout(render, 160); });
-  $('clear-search').addEventListener('click', () => { clearTimeout(searchTimer); state.query = ''; state.focusId = ''; if (!state.families.size) state.families = new Set(FAMILIES.map(f => f.id)); render(); });
+  $('clear-search').addEventListener('click', () => { clearTimeout(searchTimer); state.query = ''; state.focusId = ''; if (!state.families.size) state.families = allFamilyIds(); render(); });
   $('clear-focus').addEventListener('click', () => { state.focusId = ''; state.variants = 'subgenres'; render(); });
   $('reset').addEventListener('click', () => { clearTimeout(searchTimer); const datasetId = state.datasetId; Object.assign(state, defaults(), { datasetId }); detailSourceId = ''; render(); });
   $('record-select').addEventListener('change', event => selectRecord(event.target.value, true));
@@ -53,8 +46,8 @@ function initializeControls() {
   $('fit').addEventListener('click', resetView);
   $('export').addEventListener('click', exportSvg);
   $('shared-only').addEventListener('change', event => { state.sharedOnly = event.target.checked; render(); });
+  $('hide-implied').addEventListener('change', event => { state.hideImplied = event.target.checked; render(); });
   $('layer-direction').addEventListener('change', event => { state.direction = event.target.value; render(); });
-  $('show-dummies').addEventListener('change', event => { state.showDummies = event.target.checked; world?.querySelectorAll('.dummy-node').forEach(node => { node.style.display = state.showDummies ? '' : 'none'; }); });
   $('latin-pop-example').addEventListener('click', () => {
     state.families.add('pop'); state.families.add('latin'); state.query = 'Latin Pop'; state.focusId = ''; state.sharedOnly = false;
     state.selectedId = relationCatalog.recordToNodeId.get('pop__latin-pop');
@@ -67,12 +60,35 @@ function initializeControls() {
   }).observe(container);
 }
 
+function buildFamilyPills() {
+  const container = $('family-filters'); container.replaceChildren();
+  for (const family of currentFamilies()) {
+    const button = document.createElement('button');
+    button.className = 'family-pill'; button.style.setProperty('--family-color', family.color); button.dataset.family = family.id;
+    button.innerHTML = `<i aria-hidden="true"></i><span>${escapeHtml(family.name)}</span><span class="family-count">${records.filter(r => familyOf(r) === family.id).length}</span>`;
+    button.addEventListener('click', () => {
+      if (state.families.has(family.id)) state.families.delete(family.id); else state.families.add(family.id);
+      if (state.focusId && !relationCatalog.byId.get(state.focusId)?.familyIds.some(id => state.families.has(id))) state.focusId = '';
+      render();
+    });
+    container.append(button);
+  }
+}
+
 function activateDataset(id) {
   const dataset = datasets.get(id);
   if (!dataset) return;
   clearTimeout(searchTimer);
   const previousSource = detailSourceId;
+  const familiesChanged = activeDataset?.families !== dataset.families || !$('family-filters').children.length;
   state.datasetId = id; activeDataset = dataset; records = dataset.records; relationCatalog = dataset.catalog;
+  if (familiesChanged) {
+    familyById = new Map(dataset.families.map(f => [f.id, f]));
+    // Keep the selection when the family IDs carry over (original ↔ enriched); otherwise select all.
+    const kept = [...state.families].filter(f => familyById.has(f));
+    state.families = kept.length === state.families.size && kept.length ? new Set(kept) : allFamilyIds();
+    buildFamilyPills();
+  }
   detailSourceId = dataset.recordById.has(previousSource) ? previousSource : '';
   state.focusId = relationCatalog.recordToNodeId.get(state.focusId) || state.focusId;
   if (!relationCatalog.byId.has(state.focusId)) state.focusId = '';
@@ -89,15 +105,27 @@ function syncControls() {
   $('dataset-select').value = state.datasetId; $('variants').value = state.variants; $('search').value = state.query;
   $('dataset-status').textContent = `${activeDataset.file} · ${records.length.toLocaleString()} records · ${activeDataset.description}`;
   $('source-download').href = activeDataset.file;
-  for (const button of $('family-filters').children) button.setAttribute('aria-pressed', String(state.families.has(button.dataset.family)));
-  $('family-selection-count').textContent = `${state.families.size} of ${FAMILIES.length} selected`;
-  $('select-all-families').disabled = state.families.size === FAMILIES.length && !state.focusId;
+  const connected = node => relationCatalog.parents.get(node.id).length + relationCatalog.children.get(node.id).length > 0;
+  const familyCounts = new Map();
+  for (const node of relationCatalog.nodes) if (connected(node)) familyCounts.set(familyOf(node), (familyCounts.get(familyOf(node)) || 0) + 1);
+  for (const button of $('family-filters').children) {
+    button.setAttribute('aria-pressed', String(state.families.has(button.dataset.family)));
+    button.querySelector('.family-count').textContent = familyCounts.get(button.dataset.family) || 0;
+  }
+  $('family-selection-count').textContent = `${state.families.size} of ${currentFamilies().length} selected`;
+  $('select-all-families').disabled = state.families.size === currentFamilies().length && !state.focusId;
   $('clear-families').disabled = !state.families.size;
-  $('shared-only').checked = state.sharedOnly; $('show-dummies').checked = state.showDummies; $('layer-direction').value = state.direction;
+  $('shared-only').checked = state.sharedOnly; $('layer-direction').value = state.direction; $('hide-implied').checked = state.hideImplied;
   $('chart-title').textContent = `SUGIYAMA / ${activeDataset.label.toUpperCase()}`;
   $('chart-guidance').textContent = 'Switch datasets to compare recorded parents. Shared names appear once; click a genre for its parents and paths, or + to open its children.';
-  $('extra-parent-legend').hidden = state.datasetId !== 'enriched';
-  const familyRecords = records.filter(row => state.families.has(row.root_genre_id));
+  const mb = activeDataset.parentSource === 'musicbrainz';
+  $('extra-parent-legend').hidden = state.datasetId === 'original';
+  $('extra-parent-legend').lastChild.textContent = mb ? 'Fusion of (component genre)' : 'Enriched extra parent';
+  $('original-parent-legend').lastChild.textContent = mb ? 'Subgenre of' : 'Original parent';
+  $('latin-pop-example').hidden = mb;
+  // Every MusicBrainz level is a real genre, so the SoundStock variant filter does not apply.
+  $('variants').closest('label').hidden = mb;
+  const familyRecords = records.filter(row => state.families.has(familyOf(row)));
   $('total-stat').textContent = familyRecords.length.toLocaleString();
   $('subgenre-stat').textContent = familyRecords.filter(row => row.level === 1).length;
   $('region-stat').textContent = new Set(familyRecords.map(row => row.region).filter(Boolean)).size;
@@ -107,16 +135,18 @@ function syncControls() {
 
 function render() {
   syncControls();
-  const options = { families: [...state.families], variants: state.variants, query: state.query, focusId: state.focusId, sharedOnly: state.sharedOnly };
+  const options = { families: [...state.families], variants: activeDataset.parentSource === 'musicbrainz' ? 'all' : state.variants, query: state.query, focusId: state.focusId, sharedOnly: state.sharedOnly, hideImplied: state.hideImplied, hideUnconnected: true };
   graph = selectRelationshipGraph(relationCatalog, options);
   layout = buildConnectedLayout(graph, { direction: state.direction });
+  unconnected = unconnectedGenres();
   state.selectedId = relationCatalog.recordToNodeId.get(state.selectedId) || state.selectedId;
-  if (!layout.byId.has(state.selectedId)) state.selectedId = '';
+  if (!isSelectable(state.selectedId)) state.selectedId = '';
   hoveredId = ''; $('tooltip').hidden = true;
   $('loading-state').hidden = true; $('empty-state').hidden = graph.nodes.length > 0; $('export').disabled = !graph.nodes.length;
   const contextCount = graph.nodes.length - graph.matchedIds.size;
-  $('graph-count').textContent = `${graph.edges.length} links · ${graph.nodes.length} genres${contextCount ? ` · ${contextCount} parent context` : ''}`;
-  drawGraph(); updateRecordOptions(); updateDetails(); updateDataNote(); resetView();
+  $('graph-count').textContent = `${graph.edges.length} links · ${graph.nodes.length} genres${contextCount ? ` · ${contextCount} parent context` : ''}${graph.hiddenImpliedCount ? ` · ${graph.hiddenImpliedCount} implied links hidden` : ''}`;
+  $('empty-hint').textContent = !graph.nodes.length && unconnected.length ? `Only unconnected genres match (${unconnected.length}). They are listed below the chart.` : 'Try another genre name or turn on a genre family.';
+  drawGraph(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); updateDataNote(); resetView();
 }
 
 function drawGraph() {
@@ -130,7 +160,7 @@ function drawGraph() {
 
 function drawTree() {
   const defs = svgElement('defs');
-  for (const family of FAMILIES) {
+  for (const family of currentFamilies()) {
     const marker = svgElement('marker', { id: `arrow-${family.id}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
     marker.append(svgElement('path', { d: 'M0,0 L10,5 L0,10 Z', fill: family.color })); defs.append(marker);
   }
@@ -164,13 +194,12 @@ function drawTree() {
       else { const middle = (a.x + b.x) / 2; d += ` C${middle},${a.y} ${middle},${b.y} ${b.x},${b.y}`; }
     }
     const path = svgElement('path', { d, class: 'graph-edge', stroke: color(source), fill: 'none', 'stroke-width': 1.35, 'stroke-opacity': .55,
-      'stroke-dasharray': edge.kind === 'taxonomy' ? 'none' : '6 4', 'marker-end': `url(#arrow-${source.root_genre_id})`,
+      'stroke-dasharray': edge.kind === 'taxonomy' ? 'none' : '6 4', 'marker-end': `url(#arrow-${familyOf(source)})`,
       'data-source': source.id, 'data-target': target.id, 'data-kind': edge.kind });
     path.append(svgElement('title', {}, `${source.name} → ${target.name}\n${edge.evidence.join('\n')}`));
     edges.append(path);
   }
   world.append(edges);
-  for (const node of layout.nodes.filter(n => n.dummy)) world.append(svgElement('circle', { class: 'dummy-node', cx: node.x, cy: node.y, r: 3.5, fill: '#9ca59b', stroke: '#182018', 'stroke-width': 1, 'pointer-events': 'none', style: state.showDummies ? '' : 'display:none' }));
   const nodes = svgElement('g', { class: 'nodes' });
   for (const node of layout.nodes.filter(n => !n.dummy)) {
     const parentCount = relationCatalog.parents.get(node.id).length;
@@ -227,11 +256,35 @@ function highlight(id) {
   }
 }
 
+// Genres with no parent and no child link in the selected dataset. They would be drawn
+// without any arrow, so they are kept out of the chart and listed separately.
+function unconnectedGenres() {
+  const q = state.query.trim().toLowerCase();
+  return relationCatalog.nodes.filter(node => !relationCatalog.parents.get(node.id).length && !relationCatalog.children.get(node.id).length &&
+    node.familyIds.some(id => state.families.has(id)) &&
+    (!q || node.sourceRecords.some(row => [row.name, row.aliases, row.region, row.era].some(value => String(value || '').toLowerCase().includes(q)))))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+function isSelectable(id) { return !!id && (layout.byId.has(id) || unconnected.some(node => node.id === id)); }
+function updateUnconnectedList() {
+  const total = relationCatalog.nodes.filter(node => !relationCatalog.parents.get(node.id).length && !relationCatalog.children.get(node.id).length).length;
+  $('unconnected').hidden = !total;
+  if (!total) return;
+  $('unconnected-count').textContent = unconnected.length === total ? `${total}` : `${unconnected.length} of ${total} shown`;
+  $('unconnected-list').replaceChildren(...unconnected.map(node => {
+    const button = document.createElement('button');
+    button.className = 'unconnected-genre'; button.dataset.id = node.id; button.setAttribute('aria-pressed', String(node.id === state.selectedId));
+    button.innerHTML = `<span>${escapeHtml(node.name)}</span>${node.region ? `<small>${escapeHtml(node.region)}</small>` : ''}`;
+    button.addEventListener('click', () => { selectRecord(node.id); updateUnconnectedList(); $('record-details').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+    return button;
+  }));
+}
+
 function updateRecordOptions() {
   const select = $('record-select'); select.replaceChildren(new Option('Choose a genre…', ''));
   const visible = graph.nodes;
-  for (const family of FAMILIES) {
-    const nodes = visible.filter(node => node.root_genre_id === family.id).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+  for (const family of currentFamilies()) {
+    const nodes = visible.filter(node => familyOf(node) === family.id).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
     if (!nodes.length) continue;
     const group = document.createElement('optgroup'); group.label = family.name;
     for (const node of nodes) group.append(new Option(node.name, node.id)); select.append(group);
@@ -241,9 +294,9 @@ function updateRecordOptions() {
 function selectRecord(id, center = false) {
   id = relationCatalog.recordToNodeId.get(id) || id;
   if (id !== state.selectedId) detailSourceId = '';
-  state.selectedId = layout.byId.has(id) ? id : '';
+  state.selectedId = isSelectable(id) ? id : '';
   $('record-select').value = state.selectedId; updateDetails(); highlight(state.selectedId);
-  if (center && state.selectedId) {
+  if (center && layout.byId.has(state.selectedId)) {
     const node = layout.byId.get(state.selectedId);
     container.scrollLeft = node.x * scale + viewOffset.x - container.clientWidth / 2;
     container.scrollTop = node.y * scale + viewOffset.y - container.clientHeight / 2;
@@ -256,21 +309,25 @@ function updateDetails() {
   const node = sourceRows.find(row => row.genre_id === detailSourceId) || sourceRows[0];
   if (!node) { panel.replaceChildren(); return; }
   panel.style.setProperty('--record-color', color(node));
-  const metadata = [['LEVEL', ['Main genre', 'Subgenre', 'Expanded variant'][node.level]], ['REGION', node.region || 'Not specified'], ['ERA TAG', node.era || 'Not specified'], ['TEMPO', node.bpm_min > 0 && node.bpm_max > 0 ? `${node.bpm_min}–${node.bpm_max} BPM (approx.)` : 'Not specified'], ['MOOD TAGS', node.tags_mood?.split(',').join(', ') || 'Not specified'], ['CONTEXT TAGS', node.tags_context?.split(',').join(', ') || 'Not specified']];
+  const metadata = activeDataset.parentSource === 'musicbrainz'
+    ? [['LEVEL', node.level === 0 ? 'Top level' : `${node.level} below top level`], ['ORIGIN', node.region || 'Not specified'], ['ALIASES', node.aliases || 'None']]
+    : [['LEVEL', ['Main genre', 'Subgenre', 'Expanded variant'][node.level]], ['REGION', node.region || 'Not specified'], ['ERA TAG', node.era || 'Not specified'], ['TEMPO', node.bpm_min > 0 && node.bpm_max > 0 ? `${node.bpm_min}–${node.bpm_max} BPM (approx.)` : 'Not specified'], ['MOOD TAGS', node.tags_mood?.split(',').join(', ') || 'Not specified'], ['CONTEXT TAGS', node.tags_context?.split(',').join(', ') || 'Not specified']];
   const count = relationCatalog.children.get(concept.id)?.length || 0;
   const parentEdges = relationCatalog.edges.filter(edge => edge.target === concept.id);
-  const parentInfo = parentEdges.length ? `<div class="parent-connections"><span>DIRECT PARENTS</span>${parentEdges.map(edge => `<div><strong>${escapeHtml(relationCatalog.byId.get(edge.source).name)}</strong><small>${edge.kind === 'enriched' ? 'Enriched extra parent' : 'Original parent'}</small></div>`).join('')}</div>` : '';
+  const parentInfo = parentEdges.length ? `<div class="parent-connections"><span>DIRECT PARENTS</span>${parentEdges.map(edge => `<div><strong>${escapeHtml(relationCatalog.byId.get(edge.source).name)}</strong><small>${{ enriched: 'Enriched extra parent', fusion: 'Fusion of (component genre)' }[edge.kind] || (activeDataset.parentSource === 'musicbrainz' ? 'Subgenre of' : 'Original parent')}${edge.implied ? ` · also implied via ${edge.impliedVia.map(id => escapeHtml(relationCatalog.byId.get(id).name)).join(', ')}${state.hideImplied ? ' (arrow hidden)' : ''}` : ''}</small></div>`).join('')}</div>` : '';
+  const influenceList = (label, list) => list?.length ? `<div class="parent-connections"><span>${label} (${list.length})</span><div><small>${list.map(escapeHtml).join(', ')}</small></div></div>` : '';
+  const influenceInfo = influenceList('INFLUENCED BY', node.influenced_by) + influenceList('INFLUENCED', node.influenced) + (node.musicbrainz_url ? `<p class="record-path"><a class="text-link" href="${escapeHtml(node.musicbrainz_url)}" target="_blank" rel="noopener">View on MusicBrainz ↗</a></p>` : '');
   const sourcePicker = sourceRows.length > 1 ? `<label class="source-picker">SOURCE RECORD <select id="metadata-source">${sourceRows.map(row => `<option value="${escapeHtml(row.genre_id)}"${row.genre_id === node.genre_id ? ' selected' : ''}>${escapeHtml(row.root_name)} / ${escapeHtml(row.name)}</option>`).join('')}</select></label>` : '';
   const paths = [...new Set(sourceRows.flatMap(row => splitPaths(row.all_paths || row.path)))];
   const pathsInfo = `<details class="all-paths"${paths.length > 1 ? ' open' : ''}><summary>Paths in ${escapeHtml(activeDataset.label)} (${paths.length})</summary><ul>${paths.map(path => `<li>${escapeHtml(path)}</li>`).join('')}</ul></details>`;
-  panel.innerHTML = `<div><div class="eyebrow">${sourceRows.length > 1 ? `Shared genre · ${sourceRows.length} source records` : escapeHtml(node.notes)}</div><h2>${escapeHtml(node.name)}</h2><div class="record-path">${escapeHtml(node.path)}</div>${sourcePicker}${parentInfo}${pathsInfo}</div><dl class="record-metadata">${metadata.map(([key, value]) => `<div><dt>${key}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="record-actions"><button class="close-record" aria-label="Close genre details">×</button>${count ? `<button class="focus-branch">Open ${count} children ↗</button>` : '<span class="record-path">Leaf of this graph</span>'}</div>`;
+  panel.innerHTML = `<div><div class="eyebrow">${sourceRows.length > 1 ? `Shared genre · ${sourceRows.length} source records` : escapeHtml(node.notes)}</div><h2>${escapeHtml(node.name)}</h2><div class="record-path">${escapeHtml(node.path)}</div>${sourcePicker}${parentInfo}${influenceInfo}${pathsInfo}</div><dl class="record-metadata">${metadata.map(([key, value]) => `<div><dt>${key}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="record-actions"><button class="close-record" aria-label="Close genre details">×</button>${count ? `<button class="focus-branch">Open ${count} children ↗</button>` : '<span class="record-path">Leaf of this graph</span>'}</div>`;
   panel.querySelector('.close-record').addEventListener('click', () => selectRecord(''));
   panel.querySelector('.focus-branch')?.addEventListener('click', () => openBranch(concept.id));
   panel.querySelector('#metadata-source')?.addEventListener('change', event => { detailSourceId = event.target.value; updateDetails(); });
 }
 function updateDataNote() {
   $('coverage-count').textContent = `${graph.nodes.filter(n => n.era).length} era-tagged / ${graph.nodes.filter(n => n.region).length} region-tagged`;
-  $('data-note-text').innerHTML = `<strong>${escapeHtml(activeDataset.label)}.</strong> ${state.datasetId === 'enriched' ? 'Solid arrows are original parents; dashed arrows are extra parents from the enriched CSV.' : 'Arrows use the original CSV parent links.'} Grey points route long edges. Crossings: ${layout.beforeCrossings} → ${layout.afterCrossings}.`;
+  $('data-note-text').innerHTML = `<strong>${escapeHtml(activeDataset.label)}.</strong> ${{ enriched: 'Solid arrows are original parents; dashed arrows are extra parents from the enriched CSV.', musicbrainz: 'Solid arrows are MusicBrainz subgenre links; dashed arrows point from the genres a fusion genre combines. Influences are listed in genre details.' }[state.datasetId] || 'Arrows use the original CSV parent links.'}${state.hideImplied ? ' Links already implied by a longer path are hidden; genre details still list them.' : ''} Crossings: ${layout.beforeCrossings} → ${layout.afterCrossings}.`;
 }
 function showTooltip(event, target) {
   const tooltip = $('tooltip');
@@ -350,7 +407,8 @@ async function start() {
     const loaded = await Promise.allSettled(DATASETS.map(async config => {
       const response = await fetch(config.file);
       if (!response.ok) throw new Error(`${config.file} request failed (${response.status}).`);
-      return createDataset(config.id, await response.text());
+      const relations = config.relationsFile ? await fetch(config.relationsFile).then(r => { if (!r.ok) throw new Error(`${config.relationsFile} request failed (${r.status}).`); return r.text(); }) : undefined;
+      return createDataset(config.id, await response.text(), relations);
     }));
     const failures = [];
     loaded.forEach((result, i) => { if (result.status === 'fulfilled') datasets.set(DATASETS[i].id, result.value); else failures.push(`${DATASETS[i].label}: ${result.reason.message}`); });

@@ -5,18 +5,19 @@ import { FAMILIES } from './layout.js';
 export const normalizeGenreName = value => String(value || '').normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 
 export function buildGenreRelationships(records, { parentSource = 'inferred' } = {}) {
-  if (!['original', 'enriched', 'inferred'].includes(parentSource)) throw new Error('Unknown parent source.');
+  if (!['original', 'enriched', 'inferred', 'musicbrainz'].includes(parentSource)) throw new Error('Unknown parent source.');
   const groups = new Map(), recordToNodeId = new Map();
   for (const record of records) {
     // Root categories remain sources, even when a subgenre has the same name.
-    const key = `${record.level === 0 ? 'root' : 'genre'}:${normalizeGenreName(record.name)}`;
+    // A dataset with stable IDs (MusicBrainz) supplies merge_key, so distinct genres with equal names stay apart.
+    const key = record.merge_key ? `id:${record.merge_key}` : `${record.level === 0 ? 'root' : 'genre'}:${normalizeGenreName(record.name)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(record);
   }
   const nodes = [...groups.values()].map(sourceRecords => {
     const first = sourceRecords[0];
     for (const record of sourceRecords) recordToNodeId.set(record.genre_id, first.genre_id);
-    return { ...first, id: first.genre_id, level: Math.min(...sourceRecords.map(r => r.level)), sourceRecords, recordIds: sourceRecords.map(r => r.genre_id), familyIds: [...new Set(sourceRecords.map(r => r.root_genre_id))] };
+    return { ...first, id: first.genre_id, level: Math.min(...sourceRecords.map(r => r.level)), sourceRecords, recordIds: sourceRecords.map(r => r.genre_id), familyIds: [...new Set(sourceRecords.map(r => r.family_id || r.root_genre_id))] };
   });
   const byId = new Map(nodes.map(node => [node.id, node]));
   const edgeByPair = new Map();
@@ -28,6 +29,10 @@ export function buildGenreRelationships(records, { parentSource = 'inferred' } =
     if (kind === 'taxonomy') edge.kind = 'taxonomy';
     if (!edge.evidence.includes(evidence)) edge.evidence.push(evidence);
   };
+  if (parentSource === 'musicbrainz') for (const row of records) for (const link of row.parent_links || []) {
+    if (!recordToNodeId.has(link.id)) throw new Error(`Unknown MusicBrainz parent ${link.id} for ${row.genre_id}.`);
+    addEdge(recordToNodeId.get(link.id), recordToNodeId.get(row.genre_id), link.kind === 'subgenre' ? 'taxonomy' : 'fusion', `MusicBrainz: ${row.name} ${link.kind === 'subgenre' ? 'subgenre of' : 'fusion of'} ${byId.get(recordToNodeId.get(link.id)).name}`);
+  }
   for (const row of records) if (row.parent_genre_id) addEdge(recordToNodeId.get(row.parent_genre_id), recordToNodeId.get(row.genre_id), 'taxonomy', `Source: ${row.parent_genre_id} → ${row.genre_id}`);
 
   if (parentSource === 'enriched') for (const row of records) {
@@ -90,10 +95,28 @@ export function buildGenreRelationships(records, { parentSource = 'inferred' } =
     }
   }
   if (queue.length !== nodes.length) throw new Error('Genre relationships contain a cycle.');
+  markImpliedEdges(edges, parents, queue);
   return { nodes, edges, byId, recordToNodeId, parents, children };
 }
 
-export function selectRelationshipGraph(catalog, { families = FAMILIES.map(f => f.id), variants = 'subgenres', query = '', focusId = '', sharedOnly = false } = {}) {
+// A link source → target is implied when the source is also an ancestor of another
+// parent of the target (Rock → Indie Rock is implied by Rock → Alternative Rock →
+// Indie Rock). Implied links stay in the data; the view may choose to hide them.
+// `impliedVia` lists the other parents that carry the longer path.
+function markImpliedEdges(edges, parents, topologicalOrder) {
+  const ancestors = new Map();
+  for (const id of topologicalOrder) {
+    const set = new Set();
+    for (const parent of parents.get(id)) { set.add(parent); for (const a of ancestors.get(parent)) set.add(a); }
+    ancestors.set(id, set);
+  }
+  for (const edge of edges) {
+    edge.impliedVia = parents.get(edge.target).filter(other => other !== edge.source && ancestors.get(other).has(edge.source));
+    edge.implied = edge.impliedVia.length > 0;
+  }
+}
+
+export function selectRelationshipGraph(catalog, { families = FAMILIES.map(f => f.id), variants = 'subgenres', query = '', focusId = '', sharedOnly = false, hideImplied = false, hideUnconnected = false } = {}) {
   const selected = new Set(families), q = query.trim().toLowerCase();
   const walk = (seed, adjacent) => {
     const found = new Set(seed), queue = [...seed];
@@ -104,10 +127,16 @@ export function selectRelationshipGraph(catalog, { families = FAMILIES.map(f => 
   const descendants = resolvedFocus ? walk([resolvedFocus], catalog.children) : null;
   const matches = catalog.nodes.filter(node => node.familyIds.some(id => selected.has(id)) &&
     (!sharedOnly || catalog.parents.get(node.id).length > 1) &&
+    // Unconnected: no parent and no child link, so the genre would be drawn without any arrow.
+    (!hideUnconnected || catalog.parents.get(node.id).length + catalog.children.get(node.id).length > 0) &&
     (!descendants || descendants.has(node.id)) &&
     node.sourceRecords.some(row => row.level <= 1 || variants === 'all' || (variants === 'tagged' && (row.region || row.era))) &&
     (!q || node.sourceRecords.some(row => [row.name, row.aliases, row.region, row.era].some(value => String(value || '').toLowerCase().includes(q)))));
   const matchedIds = new Set(matches.map(node => node.id));
   const included = walk(matchedIds, catalog.parents);
-  return { nodes: catalog.nodes.filter(node => included.has(node.id)), edges: catalog.edges.filter(edge => included.has(edge.source) && included.has(edge.target)), matchedIds, contextIds: new Set([...included].filter(id => !matchedIds.has(id))), query: q };
+  // Every ancestor of an included genre is included, so the longer path behind an
+  // implied link is always visible when the link is hidden.
+  const visibleEdges = catalog.edges.filter(edge => included.has(edge.source) && included.has(edge.target));
+  const edges = hideImplied ? visibleEdges.filter(edge => !edge.implied) : visibleEdges;
+  return { nodes: catalog.nodes.filter(node => included.has(node.id)), edges, hiddenImpliedCount: visibleEdges.length - edges.length, matchedIds, contextIds: new Set([...included].filter(id => !matchedIds.has(id))), query: q };
 }

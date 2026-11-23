@@ -110,21 +110,30 @@ export function assignLayers(graph) {
     }
   }
   if (queue.length !== nodes.length) throw new Error('Sugiyama layering requires an acyclic graph.');
-  const segments = [];
+  // Routing points are layout scaffolding, not genres. Long edges leaving the same
+  // parent share one routing point per layer, so they travel as a single bundle
+  // and split only near their targets.
+  const segments = [], segmentKeys = new Set();
   const routes = [];
-  for (const [edgeIndex, edge] of graph.edges.entries()) {
+  const addSegment = (source, target) => {
+    const key = `${source}\u0000${target}`;
+    if (!segmentKeys.has(key)) { segmentKeys.add(key); segments.push({ source, target }); }
+  };
+  for (const edge of graph.edges) {
     let previous = edge.source;
     const route = [edge.source];
     for (let rank = byId.get(edge.source).layer + 1; rank < byId.get(edge.target).layer; rank++) {
-      const id = `__dummy_${edgeIndex}_${rank}`;
-      const dummy = { id, layer: rank, dummy: true, root_genre_id: byId.get(edge.source).root_genre_id };
-      nodes.push(dummy);
-      byId.set(id, dummy);
-      segments.push({ source: previous, target: id });
+      const id = `__dummy_${edge.source}_${rank}`;
+      if (!byId.has(id)) {
+        const dummy = { id, layer: rank, dummy: true, root_genre_id: byId.get(edge.source).root_genre_id };
+        nodes.push(dummy);
+        byId.set(id, dummy);
+      }
+      addSegment(previous, id);
       previous = id;
       route.push(id);
     }
-    segments.push({ source: previous, target: edge.target });
+    addSegment(previous, edge.target);
     routes.push({ ...edge, route: [...route, edge.target] });
   }
   const layers = [];
@@ -184,24 +193,59 @@ export function reduceCrossings(layered, sweeps = 12) {
 
 export function optimizeGraph(graph) { return reduceCrossings(assignLayers(graph)); }
 
-// STEP 3. Preserve each layer's order, center parents, and compact without overlap.
-export function buildTreeLayout(graph) {
+// Cross-axis spacing. Genres need room for a label; routing points only need room
+// for a line, so a bundle of long edges costs a few pixels instead of a label slot.
+export const NODE_GAP = 34, ROUTE_GAP = 4, ROUTE_TO_NODE_GAP = 14;
+export const gapBetween = (a, b) => a?.dummy && b?.dummy ? ROUTE_GAP : a?.dummy || b?.dummy ? ROUTE_TO_NODE_GAP : NODE_GAP;
+
+// Place one layer as close as possible to the desired positions while keeping its order
+// and minimum gaps: minimise Σ w·(x − desired)² subject to x[i+1] ≥ x[i] + gap[i].
+// Subtracting the cumulative gaps turns this into isotonic regression, solved exactly
+// by pool-adjacent-violators. Nodes can move both ways, so no one-sided gaps build up.
+export function placeLayer(desired, gaps, weights = desired.map(() => 1)) {
+  const offsets = [0];
+  for (let i = 1; i < desired.length; i++) offsets.push(offsets[i - 1] + gaps[i - 1]);
+  const blocks = [];
+  desired.forEach((d, i) => {
+    blocks.push({ value: d - offsets[i], weight: weights[i], count: 1 });
+    while (blocks.length > 1 && blocks.at(-2).value > blocks.at(-1).value) {
+      const b = blocks.pop(), a = blocks.at(-1), weight = a.weight + b.weight;
+      a.value = (a.value * a.weight + b.value * b.weight) / weight; a.weight = weight; a.count += b.count;
+    }
+  });
+  const result = [];
+  for (const block of blocks) for (let k = 0; k < block.count; k++) result.push(block.value + offsets[result.length]);
+  return result;
+}
+
+// STEP 3. Keep each layer's order and minimum gaps. Start compact, then sweep down and
+// up, moving every node towards the mean of all its neighbours (parents and children).
+// This approximately minimises total edge length, so a parent with many subgenres no
+// longer drags itself, or its siblings, far away from the rest of its layer.
+export function buildTreeLayout(graph, { sweeps = 8 } = {}) {
   const optimized = optimizeGraph(graph);
   if (!optimized.nodes.length) return { ...optimized, width: 1000, height: 600, mode: 'tree', bandsX: [], bandsY: [] };
   const positions = new Map();
-  for (let r = optimized.layers.length - 1; r >= 0; r--) {
+  const gapsOf = layer => layer.slice(1).map((id, i) => gapBetween(optimized.byId.get(layer[i]), optimized.byId.get(id)));
+  for (const layer of optimized.layers) {
+    const placed = placeLayer(layer.map(() => 0), gapsOf(layer));
+    const middle = placed.length ? (placed[0] + placed.at(-1)) / 2 : 0;
+    layer.forEach((id, i) => positions.set(id, placed[i] - middle));
+  }
+  const neighbors = id => [...optimized.parents.get(id), ...optimized.children.get(id)];
+  const sweep = r => {
     const layer = optimized.layers[r];
-    const targets = layer.map((id, i) => {
-      const children = optimized.children.get(id);
-      return children.length ? children.reduce((sum, child) => sum + positions.get(child), 0) / children.length : i * 34 + 90;
+    const desired = layer.map(id => {
+      const adjacent = neighbors(id);
+      return adjacent.length ? adjacent.reduce((sum, n) => sum + positions.get(n), 0) / adjacent.length : positions.get(id);
     });
-    for (let i = 1; i < targets.length; i++) targets[i] = Math.max(targets[i], targets[i - 1] + 34);
-    const desiredMean = layer.length ? layer.reduce((sum, id, i) => {
-      const children = optimized.children.get(id);
-      return sum + (children.length ? children.reduce((s, child) => s + positions.get(child), 0) / children.length : i * 34 + 90);
-    }, 0) / layer.length : 0;
-    const shift = targets.length ? targets.reduce((a, b) => a + b, 0) / targets.length - desiredMean : 0;
-    layer.forEach((id, i) => positions.set(id, targets[i] - shift));
+    // Routing points pull harder so long edges stay straight; unconnected nodes barely resist.
+    const weights = layer.map(id => (neighbors(id).length ? 1 : 0.25) * (optimized.byId.get(id).dummy ? 2 : 1));
+    placeLayer(desired, gapsOf(layer), weights).forEach((x, i) => positions.set(layer[i], x));
+  };
+  for (let s = 0; s < sweeps; s++) {
+    for (let r = 0; r < optimized.layers.length; r++) sweep(r);
+    for (let r = optimized.layers.length - 1; r >= 0; r--) sweep(r);
   }
   const min = Math.min(...positions.values());
   const nodes = optimized.nodes.map(node => ({ ...node, x: 170 + node.layer * 480, y: positions.get(node.id) - min + 120 }));
