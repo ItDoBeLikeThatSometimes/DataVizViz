@@ -1,13 +1,13 @@
 {
   "name": "music-genre-atlas",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "An interactive, dataset-backed music taxonomy and Sugiyama visualization.",
+  "description": "An interactive atlas of MusicBrainz music genres and how they connect.",
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check app.js && node --check datasets.js && node --check layout.js && node --check relationships.js && node --check server.mjs"
+    "check": "node --check app.js && node --check genres.js && node --check graph.js && node --check sugiyama.js && node --check sugiyama-view.js && node --check server.mjs"
   },
   "engines": { "node": ">=20" }
 }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="description" content="Explore 25 music genre families in a layered graph. Switch between the original taxonomy and the enriched dataset with explicit extra parents and paths.">
+  <meta name="description" content="Explore every MusicBrainz music genre and how they connect through subgenres, fusions and influences.">
   <title>Branch / A Music Genre Atlas</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23111613'/%3E%3Cpath d='M12 36V12m0 20C12 22 34 26 34 12M12 27C12 18 24 22 24 12' stroke='%2373d0c3' stroke-width='3' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
@@ -19,63 +19,60 @@
     <main>
       <section class="intro" aria-labelledby="page-title">
         <div>
-          <div class="eyebrow"><span class="small-diamond">◆</span> SOUNDSTOCK TAXONOMY / INTERACTIVE STUDY 001</div>
+          <div class="eyebrow"><span class="small-diamond">◆</span> MUSICBRAINZ GENRES / INTERACTIVE STUDY 001</div>
           <h1 id="page-title">Music has roots.<br>Follow the <em>branches.</em></h1>
-          <p class="intro-copy">25 genre families. Hundreds of connections. Choose the original or enriched taxonomy to explore how genres connect.</p>
+          <p class="intro-copy">Every genre in MusicBrainz, linked as subgenres and fusions. Follow a branch to see where a genre comes from, what grew out of it, and what it influenced.</p>
         </div>
         <div class="intro-aside">
           <div class="mini-branches" aria-hidden="true"><svg viewBox="0 0 220 90"><path d="M8 78C85 78 40 15 208 15M8 78C85 78 85 44 208 44M8 78C125 78 145 75 208 75"/><circle cx="208" cy="15" r="3"/><circle cx="208" cy="44" r="3"/><circle cx="208" cy="75" r="3"/></svg></div>
-          <div class="dataset-stats"><div><strong id="total-stat">—</strong><span>genre records</span></div><div><strong id="subgenre-stat">—</strong><span>direct subgenres</span></div><div><strong id="region-stat">—</strong><span>region tags</span></div></div>
+          <div class="dataset-stats"><div><strong id="total-stat">—</strong><span>genres</span></div><div><strong id="link-stat">—</strong><span>subgenre &amp; fusion links</span></div><div><strong id="origin-stat">—</strong><span>origin areas</span></div></div>
         </div>
       </section>
 
       <section class="explorer" aria-label="Interactive music genre explorer">
         <div class="explorer-toolbar">
-          <label class="dataset-control"><span>DATASET</span><select id="dataset-select" aria-label="Choose dataset" disabled></select></label>
-          <div id="connected-controls" class="connected-controls"><label>LAYERS <select id="layer-direction" aria-label="Layer direction"><option value="down">Top → bottom</option><option value="right">Left → right</option></select></label><label><input id="shared-only" type="checkbox" checked> Shared genres only</label><label title="Hide a direct link when a longer path already connects the same genres, e.g. Rock → Indie Rock when Rock → Alternative Rock → Indie Rock exists"><input id="hide-implied" type="checkbox"> Hide implied links</label></div>
+                    <div id="connected-controls" class="connected-controls"><label>LAYERS <select id="layer-direction" aria-label="Layer direction"><option value="down">Top → bottom</option><option value="right">Left → right</option></select></label><label><input id="shared-only" type="checkbox" checked> Shared genres only</label><label title="Hide a direct link when a longer path already connects the same genres, e.g. Rock → Indie Rock when Rock → Alternative Rock → Indie Rock exists"><input id="hide-implied" type="checkbox"> Hide implied links</label></div>
           <button id="reset" class="reset-button">↺ <span>Reset</span></button>
         </div>
-        <p id="dataset-status" class="dataset-status" role="status" aria-live="polite">Loading datasets…</p>
-        <p id="dataset-warning" class="dataset-warning" role="alert" hidden></p>
+        <p id="dataset-status" class="dataset-status" role="status" aria-live="polite">Loading MusicBrainz genres…</p>
 
         <div class="filter-bar">
-          <div class="family-selection"><span>MAIN GENRES <span id="family-selection-count" aria-live="polite">25 of 25 selected</span></span><div><button id="select-all-families">All</button><button id="clear-families">Clear</button></div></div>
+          <div class="family-selection"><span>MAIN GENRES <span id="family-selection-count" aria-live="polite"></span></span><div><button id="select-all-families">All</button><button id="clear-families">Clear</button></div></div>
           <div id="family-filters" class="family-filters" role="group" aria-label="Genre families"></div>
           <div class="secondary-filters">
-            <label class="detail-select"><span class="sr-only">Visible variants</span><select id="variants"><option value="subgenres">Subgenres only</option><option value="tagged">Include era + regional variants</option><option value="all">Include all variants</option></select></label>
             <label class="search-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="search" type="search" placeholder="Find a genre…" autocomplete="off" aria-label="Search genres"></label>
           </div>
         </div>
 
-        <div class="chart-guidance-row"><p id="chart-guidance" class="chart-guidance">Genres can have several parents. Each shared genre appears once. Click a name to trace its parents.</p><button id="latin-pop-example" class="example-button">Show Latin Pop example ↗</button></div>
-        <div id="connection-legend" class="connection-legend"><span id="original-parent-legend"><i class="solid-edge-key"></i>Original parent</span><span id="extra-parent-legend" hidden><i class="derived-edge-key"></i>Enriched extra parent</span></div>
-        <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">CONNECTED GENRES / SUGIYAMA</span></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
+        <div class="chart-guidance-row"><p id="chart-guidance" class="chart-guidance">Click a genre to trace its parents and see its influences. + opens a genre's subgenres and fusions. Search also matches aliases and origin areas.</p></div>
+        <div id="connection-legend" class="connection-legend"><span><i class="solid-edge-key"></i>Subgenre of</span><span><i class="derived-edge-key"></i>Fusion of (component genre)</span></div>
+        <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">SUGIYAMA / LAYERED VIEW</span></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
         <div class="plot-frame">
           <div class="corner corner-tl" aria-hidden="true"></div><div class="corner corner-tr" aria-hidden="true"></div><div class="corner corner-bl" aria-hidden="true"></div><div class="corner corner-br" aria-hidden="true"></div>
           <div id="chart-container" class="chart-container">
-            <svg id="chart" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Connected music genre graph. Use the record list below for keyboard navigation." tabindex="0"><title>Connected music genres</title><desc>Sources, shared genres and sinks in one layered graph. Arrows show all parents of each genre; arrows that skip a layer are bundled by parent.</desc></svg>
-            <div id="empty-state" class="empty-state" hidden><span>∿</span><h2>No matching branches</h2><p id="empty-hint">Try another genre name or turn on a genre family.</p><button id="clear-search">Clear search</button></div>
+            <svg id="chart" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Music genre graph. Use the genre list below for keyboard navigation." tabindex="0"></svg>
+            <div id="empty-state" class="empty-state" hidden><span>∿</span><h2>No matching branches</h2><p id="empty-hint">Try another genre name or turn on a main genre.</p><button id="clear-search">Clear search</button></div>
             <div id="loading-state" class="loading-state" role="status">Tracing the branches…</div>
           </div>
-          <div class="chart-bottom"><div class="chart-key"><span id="root-legend"><i class="key-root"></i>Main genre</span><span><i class="key-node"></i><span id="legend-label">Named subgenres / variants</span></span><span class="pan-hint">Scroll to explore · Ctrl + scroll to zoom</span></div><div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-value">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit" class="fit-button" title="Restore readable size and scroll to the start" aria-label="Reset chart view">Reset view</button></div></div>
+          <div class="chart-bottom"><div class="chart-key"><span><i class="key-root"></i>Top-level genre</span><span><i class="key-node"></i>Genre</span><span class="pan-hint">Scroll to explore · Ctrl + scroll to zoom</span></div><div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-value">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit" class="fit-button" title="Restore readable size and scroll to the start" aria-label="Reset chart view">Reset view</button></div></div>
         </div>
-        <div class="data-note"><span class="note-mark" aria-hidden="true">i</span><p id="data-note-text">Shared genres combine source records and receive arrows from every parent.</p><span id="coverage-count" class="coverage-count"></span></div>
+        <div class="data-note"><span class="note-mark" aria-hidden="true">i</span><p id="data-note-text"></p></div>
 
         <div class="record-strip">
-          <div class="record-browser"><label for="record-select">INSPECT A GENRE</label><select id="record-select" aria-label="Choose a visible genre to inspect"><option value="">Choose a node on the map…</option></select></div>
+          <div class="record-browser"><label for="record-select">INSPECT A GENRE</label><select id="record-select" aria-label="Choose a visible genre to inspect"><option value="">Choose a genre…</option></select></div>
           <span id="focus-status" class="focus-status" hidden></span><button id="clear-focus" class="text-link" hidden>Show all branches ↗</button>
         </div>
         <section id="record-details" class="record-details" aria-label="Selected genre details" hidden></section>
-        <section id="unconnected" class="unconnected" aria-labelledby="unconnected-title" hidden><div class="unconnected-heading"><h2 id="unconnected-title" class="eyebrow">UNCONNECTED GENRES <span id="unconnected-count"></span></h2><p>These genres have no subgenre or fusion link in this dataset, so they are listed here instead of drawn in the chart. Search and the main-genre selection filter this list too. Click a genre for its details.</p></div><div id="unconnected-list" class="unconnected-list"></div></section>
+        <section id="unconnected" class="unconnected" aria-labelledby="unconnected-title" hidden><div class="unconnected-heading"><h2 id="unconnected-title" class="eyebrow">UNCONNECTED GENRES <span id="unconnected-count"></span></h2><p>These genres have no subgenre or fusion link in MusicBrainz, so they are listed here instead of drawn in the chart. Search and the main-genre selection filter this list too. Click a genre for its details.</p></div><div id="unconnected-list" class="unconnected-list"></div></section>
       </section>
 
       <section class="method-section" id="method" aria-labelledby="method-title">
         <div class="method-heading"><div class="eyebrow">BEHIND THE BRANCHES</div><h2 id="method-title">A little order in the music.</h2><p>A layered drawing using the three steps of the Sugiyama method.</p></div>
         <div class="method-steps"><article><span class="step-number">01</span><h3>Assign layers</h3><p>Start with source genres. Put each shared genre after all its parents, using the longest incoming path. When an arrow skips layers, it gets invisible routing points; arrows from the same parent share them.</p></article><article><span class="step-number">02</span><h3>Reduce crossings</h3><p>Alternating barycenter sweeps reorder each layer around all incoming and outgoing neighbors. Crossings are allowed; the best observed ordering is kept.</p></article><article><span class="step-number">03</span><h3>Place coordinates</h3><p>Draw one connected graph with arrows converging on shared genres. Long arrows travel as thin bundles that take almost no room, leaving space for the names.</p></article></div>
-        <details class="method-details"><summary>How the datasets work <span aria-hidden="true">+</span></summary><div><p><strong>Original taxonomy.</strong> The original 18-column CSV supplies the parent links. Equal names share one visible node, so Latin Pop combines its Pop and Latin source records. A source-record selector preserves each row's metadata.</p><p><strong>Enriched taxonomy.</strong> The 21-column CSV adds explicit parents and paths. Its all_parent_ids field supplies every parent, while extra_parent_ids distinguishes the additions. Dashed arrows show extra relationships; genre details list the supplied all_paths entries.</p><p><strong>Switching datasets.</strong> Search, selected families, branch focus, and layout direction are preserved when switching. Reset clears the filters for the current dataset. Shared genres only emphasizes multi-parent nodes; uncheck it to include single-parent branches. Missing era/region metadata remains unspecified.</p></div></details>
+        <details class="method-details"><summary>About the data <span aria-hidden="true">+</span></summary><div><p><strong>Source.</strong> All genres and links come from the official MusicBrainz database export of 21 November 2026, which is public domain (CC0). Nothing is inferred or added by hand; every genre links to its MusicBrainz page.</p><p><strong>Links.</strong> Solid arrows are <em>subgenre of</em> links. Dashed arrows run from the genres a <em>fusion</em> genre combines. <em>Influenced by</em> links are listed in genre details rather than drawn, because they contain cycles that a layered drawing cannot show.</p><p><strong>Main genres.</strong> Each top-level genre that has subgenres forms a group; a fusion genre belongs to every group it combines. Genres with no link at all are listed below the chart.</p></div></details>
       </section>
     </main>
-    <footer><span class="footer-brand">branch.</span><span>Built from the SoundStock Music Genres Taxonomy <span class="footer-dot">·</span> 25 families / 2 datasets</span><a id="source-download" href="music_genres_taxonomy.csv" download class="text-link">Download selected dataset ↗</a></footer>
+    <footer><span class="footer-brand">branch.</span><span>Genre data: MusicBrainz (CC0) <span class="footer-dot">·</span> snapshot 2026-11-21</span><span class="footer-links"><a id="download-genres" href="data/musicbrainz/genres.csv" download class="text-link">genres.csv ↓</a> <a id="download-relations" href="data/musicbrainz/genre_relations.csv" download class="text-link">genre_relations.csv ↓</a></span></footer>
   </div>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
 </body>
