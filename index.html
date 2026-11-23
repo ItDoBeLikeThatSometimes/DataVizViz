@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="description" content="Explore Rock, Hip Hop, and Electronic music through the SoundStock genre taxonomy. An interactive layered graph with customizable axes.">
+  <meta name="description" content="Explore 25 music genre families in a layered graph. Switch between the original taxonomy and the enriched dataset with explicit extra parents and paths.">
   <title>Branch / A Music Genre Atlas</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23111613'/%3E%3Cpath d='M12 36V12m0 20C12 22 34 26 34 12M12 27C12 18 24 22 24 12' stroke='%2373d0c3' stroke-width='3' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
@@ -21,7 +21,7 @@
         <div>
           <div class="eyebrow"><span class="small-diamond">◆</span> SOUNDSTOCK TAXONOMY / INTERACTIVE STUDY 001</div>
           <h1 id="page-title">Music has roots.<br>Follow the <em>branches.</em></h1>
-          <p class="intro-copy">Three genre families. Hundreds of connections. Explore how Rock, Hip Hop, and Electronic branch into a world of subgenres.</p>
+          <p class="intro-copy">25 genre families. Hundreds of connections. Choose the original or enriched taxonomy to explore how genres connect.</p>
         </div>
         <div class="intro-aside">
           <div class="mini-branches" aria-hidden="true"><svg viewBox="0 0 220 90"><path d="M8 78C85 78 40 15 208 15M8 78C85 78 85 44 208 44M8 78C125 78 145 75 208 75"/><circle cx="208" cy="15" r="3"/><circle cx="208" cy="44" r="3"/><circle cx="208" cy="75" r="3"/></svg></div>
@@ -31,16 +31,15 @@
 
       <section class="explorer" aria-label="Interactive music genre explorer">
         <div class="explorer-toolbar">
-          <div class="view-switch" role="group" aria-label="Chart view"><button id="tree-view" class="active" aria-pressed="true">Genre branches</button><button id="feature-view" aria-pressed="false">Compare features</button></div>
-          <div id="axis-controls" class="axis-controls" hidden>
-            <label class="select-control"><span>X AXIS</span><select id="x-axis" aria-label="X axis feature"></select></label>
-            <button id="swap-axes" class="icon-button swap-button" aria-label="Swap X and Y axes" title="Swap axes">⇄</button>
-            <label class="select-control"><span>Y AXIS</span><select id="y-axis" aria-label="Y axis feature"></select></label>
-          </div>
+          <label class="dataset-control"><span>DATASET</span><select id="dataset-select" aria-label="Choose dataset" disabled></select></label>
+          <div id="connected-controls" class="connected-controls"><label>LAYERS <select id="layer-direction" aria-label="Layer direction"><option value="down">Top → bottom</option><option value="right">Left → right</option></select></label><label><input id="shared-only" type="checkbox" checked> Shared genres only</label><label><input id="show-dummies" type="checkbox" checked> Dummy nodes</label></div>
           <button id="reset" class="reset-button">↺ <span>Reset</span></button>
         </div>
+        <p id="dataset-status" class="dataset-status" role="status" aria-live="polite">Loading datasets…</p>
+        <p id="dataset-warning" class="dataset-warning" role="alert" hidden></p>
 
         <div class="filter-bar">
+          <div class="family-selection"><span>MAIN GENRES <span id="family-selection-count" aria-live="polite">25 of 25 selected</span></span><div><button id="select-all-families">All</button><button id="clear-families">Clear</button></div></div>
           <div id="family-filters" class="family-filters" role="group" aria-label="Genre families"></div>
           <div class="secondary-filters">
             <label class="detail-select"><span class="sr-only">Visible variants</span><select id="variants"><option value="subgenres">Subgenres only</option><option value="tagged">Include era + regional variants</option><option value="all">Include all variants</option></select></label>
@@ -48,36 +47,34 @@
           </div>
         </div>
 
-        <p id="chart-guidance" class="chart-guidance">Follow each family separately. Click a name to inspect it, or + to open its variants.</p>
-        <div id="feature-hint" class="feature-hint" hidden><span>No genre in this dataset has both an era and a region tag. Compare year with genre family for a fuller view.</span><button id="use-family-axis">Use genre family ↗</button></div>
-        <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">GENRE BRANCHES / SUGIYAMA</span></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
+        <div class="chart-guidance-row"><p id="chart-guidance" class="chart-guidance">Genres can have several parents. Each shared genre appears once. Click a name to trace its parents.</p><button id="latin-pop-example" class="example-button">Show Latin Pop example ↗</button></div>
+        <div id="connection-legend" class="connection-legend"><span><i class="solid-edge-key"></i>Original parent</span><span id="extra-parent-legend" hidden><i class="derived-edge-key"></i>Enriched extra parent</span><span><i class="dummy-key"></i>Dummy / routing node</span></div>
+        <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">CONNECTED GENRES / SUGIYAMA</span></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
         <div class="plot-frame">
           <div class="corner corner-tl" aria-hidden="true"></div><div class="corner corner-tr" aria-hidden="true"></div><div class="corner corner-bl" aria-hidden="true"></div><div class="corner corner-br" aria-hidden="true"></div>
           <div id="chart-container" class="chart-container">
-            <svg id="chart" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Music genre graph. Use the record list below for keyboard navigation." tabindex="0"><title>Music genre family graph</title><desc>Three separate labeled family trees. Scroll to explore or use the inspection controls below.</desc></svg>
+            <svg id="chart" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Connected music genre graph. Use the record list below for keyboard navigation." tabindex="0"><title>Connected music genres</title><desc>Sources, shared genres and sinks in one layered graph. Arrows show all parents of each genre; grey dummy nodes route longer edges.</desc></svg>
             <div id="empty-state" class="empty-state" hidden><span>∿</span><h2>No matching branches</h2><p>Try another genre name or turn on a genre family.</p><button id="clear-search">Clear search</button></div>
             <div id="loading-state" class="loading-state" role="status">Tracing the branches…</div>
           </div>
           <div class="chart-bottom"><div class="chart-key"><span id="root-legend"><i class="key-root"></i>Main genre</span><span><i class="key-node"></i><span id="legend-label">Named subgenres / variants</span></span><span class="pan-hint">Scroll to explore · Ctrl + scroll to zoom</span></div><div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-value">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit" class="fit-button" title="Restore readable size and scroll to the start" aria-label="Reset chart view">Reset view</button></div></div>
         </div>
-        <div class="data-note"><span class="note-mark" aria-hidden="true">i</span><p id="data-note-text">Each family has its own panel. Scroll to explore; labels stay readable.</p><span id="coverage-count" class="coverage-count"></span></div>
+        <div class="data-note"><span class="note-mark" aria-hidden="true">i</span><p id="data-note-text">Shared genres combine source records and receive arrows from every parent.</p><span id="coverage-count" class="coverage-count"></span></div>
 
         <div class="record-strip">
           <div class="record-browser"><label for="record-select">INSPECT A GENRE</label><select id="record-select" aria-label="Choose a visible genre to inspect"><option value="">Choose a node on the map…</option></select></div>
-          <label id="cell-filter" class="cell-filter" hidden><span>GROUP</span><select id="cell-select" aria-label="Choose a group of matching feature values"><option value="">All groups</option></select></label>
           <span id="focus-status" class="focus-status" hidden></span><button id="clear-focus" class="text-link" hidden>Show all branches ↗</button>
         </div>
-        <section id="cell-details" class="cell-details" aria-label="Genres in the selected feature group" hidden></section>
         <section id="record-details" class="record-details" aria-label="Selected genre details" hidden></section>
       </section>
 
       <section class="method-section" id="method" aria-labelledby="method-title">
         <div class="method-heading"><div class="eyebrow">BEHIND THE BRANCHES</div><h2 id="method-title">A little order in the music.</h2><p>A layered drawing using the three steps of the Sugiyama method.</p></div>
-        <div class="method-steps"><article><span class="step-number">01</span><h3>Assign layers</h3><p>Parents come first. Each node gets a layer from its longest path from a root: main genre → subgenre → variant.</p></article><article><span class="step-number">02</span><h3>Reduce crossings</h3><p>Alternating barycenter sweeps reorder each layer around its neighbors. The ordering with the fewest crossings is kept.</p></article><article><span class="step-number">03</span><h3>Place coordinates</h3><p>Separate the three families and leave room for every name. Open a branch to read its variants at the same size.</p></article></div>
-        <details class="method-details"><summary>How the two views work <span aria-hidden="true">+</span></summary><div><p><strong>Genre branches</strong> uses Sugiyama layering in a separate panel for each family. Layers run left to right, and crossing-reduced order runs top to bottom. Nodes have fixed spacing so names stay legible. The first view contains all 75 direct subgenres; + opens a branch's variants.</p><p><strong>Compare features</strong> groups genres with identical X/Y values into a single counted cell. The colored bar shows the three families' shares. Click a count to inspect every genre in that group. Only the selected genre's ancestor links are drawn; metadata positions are independent of the hierarchy layout.</p><p><strong>Dataset limits.</strong> There are no origin years, only era tags. No selected record has both an era and a region. Missing values are never inferred from names or parents. Branches mean taxonomy membership, not historical influence. Mood/context axes use the first listed tag; the detail panel shows both.</p></div></details>
+        <div class="method-steps"><article><span class="step-number">01</span><h3>Assign layers</h3><p>Start with source genres. Put each shared genre after all its parents, using the longest incoming path. Insert dummy vertices when an arrow spans several layers.</p></article><article><span class="step-number">02</span><h3>Reduce crossings</h3><p>Alternating barycenter sweeps reorder each layer around all incoming and outgoing neighbors. Crossings are allowed; the best observed ordering is kept.</p></article><article><span class="step-number">03</span><h3>Place coordinates</h3><p>Draw one connected graph with arrows converging on shared genres. Route long arrows through grey dummy vertices and leave room for the names.</p></article></div>
+        <details class="method-details"><summary>How the datasets work <span aria-hidden="true">+</span></summary><div><p><strong>Original taxonomy.</strong> The original 18-column CSV supplies the parent links. Equal names share one visible node, so Latin Pop combines its Pop and Latin source records. A source-record selector preserves each row's metadata.</p><p><strong>Enriched taxonomy.</strong> The 21-column CSV adds explicit parents and paths. Its all_parent_ids field supplies every parent, while extra_parent_ids distinguishes the additions. Dashed arrows show extra relationships; genre details list the supplied all_paths entries.</p><p><strong>Switching datasets.</strong> Search, selected families, branch focus, and layout direction are preserved when switching. Reset clears the filters for the current dataset. Shared genres only emphasizes multi-parent nodes; uncheck it to include single-parent branches. Missing era/region metadata remains unspecified.</p></div></details>
       </section>
     </main>
-    <footer><span class="footer-brand">branch.</span><span>Built from the SoundStock Music Genres Taxonomy <span class="footer-dot">·</span> 3 families / 1 connected exploration</span><a href="music_genres_taxonomy.csv" download class="text-link">Explore the source data ↗</a></footer>
+    <footer><span class="footer-brand">branch.</span><span>Built from the SoundStock Music Genres Taxonomy <span class="footer-dot">·</span> 25 families / 2 datasets</span><a id="source-download" href="music_genres_taxonomy.csv" download class="text-link">Download selected dataset ↗</a></footer>
   </div>
   <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
 </body>

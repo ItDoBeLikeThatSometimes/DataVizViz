@@ -26,7 +26,7 @@ A large, structured, and extensible **music genre taxonomy dataset** designed fo
 
 ## Interactive visualization: Branch
 
-This project includes a local, dependency-free desktop browser visualization of **Rock, Hip Hop, and Electronic** and their subgenres. It reads the original `music_genres_taxonomy.jsonl` at runtime; the dataset is unchanged.
+This project includes a local, dependency-free desktop browser visualization of **all 25 main genres** and their subgenres. A **Dataset** dropdown switches between `music_genres_taxonomy.csv` and `genres_enriched.csv`. Both source files are read without modification.
 
 With **Node.js 20 or newer**, run in this folder:
 
@@ -36,20 +36,39 @@ npm start
 
 Open **http://localhost:4173**. No installation or build is required. Keep the command running while using the visualization. Opening `index.html` directly will not work because browsers restrict local dataset requests. Set the `PORT` environment variable to use another port.
 
-- **Genre branches (initial view):** three separate family panels show all 75 direct subgenres with readable 14px labels. Main genre → subgenre → variant layers run left to right. The layout uses Sugiyama layer assignment, barycenter crossing reduction, and ordered coordinate assignment within each family. Click **+** beside a subgenre to open its variants without showing every other branch at once. “Show all branches” returns to the overview.
-- **Compare features:** opens year (decade tag) on X and region on Y. Each distinct pair of values is represented by **one counted cell**, rather than hundreds of overlapping nodes. A colored bar shows the families' shares of that count. Click a cell or use the Group dropdown to browse its genres; select a genre to inspect its metadata and show only its ancestor connections.
-- Both axis dropdowns also offer hierarchy level, main genre, minimum/maximum BPM, first mood tag, and first context tag. Swap the axes with the arrow button. The year/region combination includes an explanation of the missing joint metadata and a shortcut to compare year against genre family.
-- Toggle families, search names or tags, or choose direct subgenres / era and regional variants / all variants. Ancestors of matching records stay visible so relationships are preserved. The initial filter shows direct subgenres; opening a branch includes all its variants, and entering Compare features includes era/regional variants.
+- **Dataset dropdown:** choose **Original taxonomy** (18 columns) or **Enriched taxonomy** (21 columns). The original option uses only its recorded `parent_genre_id`; the enriched option reads every parent from `all_parent_ids`, distinguishes `extra_parent_ids`, and displays the supplied `all_paths`. No name-based parent inference is applied to either option. The former Compare features view and axis controls have been removed.
+- **Connected genres:** equal genre names share one visible node while every source record stays inspectable. For example, Latin Pop combines its Pop and Latin records, so both roots point to one genre. The **Show Latin Pop example** button opens this directly.
+- **Relationship evidence:** solid arrows preserve original parent links. Dashed arrows show additional parent links explicitly supplied by the enriched CSV. The detail panel lists each parent and its provenance, plus every unique path supplied by the merged source records. A source-record selector preserves each row's metadata.
+- **Sugiyama layout:** source genres start in the first layer; each node is placed after all of its parents. Long edges use grey dummy vertices on intermediate layers. Alternating barycenter sweeps reduce crossings, then coordinate assignment preserves the chosen ordering. Arrows route through the dummy vertices. Use **Top → bottom** to follow the reference or **Left → right** for horizontal labels. The **Dummy nodes** checkbox controls routing-point visibility.
+- **Shared genres only** initially emphasizes multi-parent genres and retains their complete parent context. Uncheck it to include single-parent branches. Searching automatically turns it off. Click **+** or **Open children** to inspect a branch.
+- Toggle any of the 25 families, use **All / Clear**, search names or tags, or choose subgenres / era and regional variants / all variants. Membership propagates through every recorded parent. All parents of matching genres remain visible even if their family is not selected.
+- Dataset switching preserves search, families, variant filters, selection, branch focus, and layer direction. **Reset** clears filters within the currently selected dataset. The selected filename is shown below the dropdown and controls the source download and SVG export filename.
 - **Scroll** to explore longer diagrams at readable size. Drag with the mouse to pan, use **Ctrl + scroll** or the buttons to zoom, and use **Reset view** to restore 100% size. Zoom never falls below 85%; the drawing is not automatically shrunk to fit. With the chart focused, arrow keys scroll, **+ / −** zoom, **Home / 0** reset, and **Escape** clears selection.
 - **Export SVG** downloads the **complete drawing**, including portions below or beside the scroll area, with standalone styles and full-size labels.
 
 ### Data interpretation and layout
 
-The selected families have **633 records**, including **3 roots**, **75 direct subgenres**, and **555 expanded variants**. The initial overview shows **78 records** (roots and direct subgenres). The era/regional filter includes **330 records**, comprising the roots, all direct subgenres, and 108 era-tagged and 144 region-tagged variants. On year/region axes these become **27 counted cells**, with no lost records. All 633 are available through the variant dropdown.
+Both CSV files contain **1,658 records**, including **25 roots**, **342 direct subgenres**, and **1,291 expanded variants**. Their normalized original 18 fields match. Equal non-root names combine into **1,643 display nodes**, while all original rows remain available in the detail panel. Roots remain distinct from similarly named subgenres to preserve source nodes and avoid cycles. With all variants enabled and Shared genres only disabled, every source record is represented.
 
-The source has **no historical origin-year field**. The year axis uses explicit decade tags (1970s–2020s), with equal-width decade bands. No selected record has both an era and a region. Missing metadata appears in a **Not specified** band; it is never inferred from names or inherited from parents. Numeric BPM values are shown in labeled value bands, and zero is treated as missing. Mood and context axes use only the first listed tag; the detail panel shows both tags. Edges represent taxonomy membership, not historical influence or fusion links.
+The enriched file supplies extra parents on **347 records**. Its three added columns are:
 
-`layout.js` implements the three stages separately: `assignLayers`, `reduceCrossings`, and `buildTreeLayout` for coordinate assignment. `buildReadableTreeLayout` separates families into panels and applies fixed spacing. Long edges are normalized with dummy nodes. The crossing-reduction routine keeps the best observed ordering; its heuristic does not guarantee a global minimum. The tree view reports before/after crossing counts. `buildSummaryLayout` aggregates equal feature values without inventing metadata; this comparison view is not a Sugiyama layout. Its selected connections follow the original parent IDs.
+| Column | Interpretation |
+| --- | --- |
+| `extra_parent_ids` | Additional parent IDs separated by `|`. |
+| `all_parent_ids` | Original parent first, then additional parents separated by `|`; used to build the graph. |
+| `all_paths` | Supplied genre paths separated by `||`; displayed as separate paths in genre details. |
+
+For example, Indie Rock has only Rock as its parent in the original dataset. In the enriched dataset it also has Alternative Rock, and the detail panel displays both supplied paths. Paths are read as provided, rather than regenerated or guessed.
+
+The main genres are Rock, Hip Hop, Electronic, Pop, R&B, Dance, Jazz, Blues, Country, Folk, Classical, Metal, Punk, Reggae, Latin, Soul & Funk, Gospel, World, Soundtrack, Experimental, Ambient, Singer-Songwriter, Children, Comedy, and Spoken Word.
+
+The source has **no historical origin-year field**, only optional era tags. Missing metadata is never inferred from names or inherited from parents. Zero BPM values are treated as missing. Parent relationships and paths describe the selected taxonomy, without claims of historical influence.
+
+`datasets.js` parses quoted CSV fields, normalizes numeric and boolean metadata, validates the schema and parent references, and builds two cached dataset models. Original mode explicitly uses source parents; enriched mode uses the CSV's full parent list. The parser supports BOM, CRLF, embedded newlines, escaped quotes, and comma-containing fields.
+
+`relationships.js` groups records by normalized genre name, retains source rows, and unions recorded parents according to the selected parent-source mode. It validates acyclicity and propagates membership through every parent. `selectRelationshipGraph` preserves all incoming ancestry during filtering and focus. Earlier label-inference helpers remain available for regression tests but are not used by either dataset option.
+
+`layout.js` implements the three stages separately: `assignLayers`, `reduceCrossings`, and `buildTreeLayout` for coordinate assignment. `buildConnectedLayout` uses the selected global graph in either orientation. Long edges are normalized with dummy nodes, and the SVG draws complete routes. Crossing reduction keeps the best observed ordering without guaranteeing a global minimum. The view reports before/after crossing counts.
 
 Run the checks with:
 
@@ -58,7 +77,7 @@ npm run check
 npm test
 ```
 
-The tests exercise the real dataset, ancestor-preserving filters, cycle detection, dummy nodes, crossing reduction, layer-order preservation, missing values, coordinate/band invariants for every supported data-feature pair, readable family panels, and lossless aggregation. Browser checks verify that all 75 overview labels are at least 14px and do not overlap, alongside branch drill-down, cell inspection, axis selectors, native scrolling, keyboard controls, and SVG export. The app uses native SVG and browser APIs, with no third-party scripts, fonts, or services.
+Tests cover CSV parsing, matching original fields, exact parent sets for each dataset, extra-parent provenance, path preservation, malformed inputs, filtering, acyclicity, dummy routing, and both orientations. Browser checks verify repeated switching, actual relationship/path differences, preserved controls, removal of Compare features, source downloads, dataset-specific SVG exports, and graph interactions. The app uses native SVG and browser APIs without third-party scripts, fonts, or services.
 
 ---
 

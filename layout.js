@@ -3,6 +3,28 @@ export const FAMILIES = [
   { id: 'rock', name: 'Rock', color: '#edaa73' },
   { id: 'hip_hop', name: 'Hip Hop', color: '#ee8ca9' },
   { id: 'electronic', name: 'Electronic', color: '#73d0c3' },
+  { id: 'pop', name: 'Pop', color: '#d8b4f8' },
+  { id: 'rnb', name: 'R&B', color: '#d99dce' },
+  { id: 'dance', name: 'Dance', color: '#94c8f3' },
+  { id: 'jazz', name: 'Jazz', color: '#e1ca78' },
+  { id: 'blues', name: 'Blues', color: '#7fb3df' },
+  { id: 'country', name: 'Country', color: '#d6b48c' },
+  { id: 'folk', name: 'Folk', color: '#bacb82' },
+  { id: 'classical', name: 'Classical', color: '#c9c9ef' },
+  { id: 'metal', name: 'Metal', color: '#c49c91' },
+  { id: 'punk', name: 'Punk', color: '#ef9b98' },
+  { id: 'reggae', name: 'Reggae', color: '#8fcf83' },
+  { id: 'latin', name: 'Latin', color: '#f0bd75' },
+  { id: 'soul_funk', name: 'Soul & Funk', color: '#d5a2b4' },
+  { id: 'gospel', name: 'Gospel', color: '#d7d99a' },
+  { id: 'world', name: 'World', color: '#8bc9b2' },
+  { id: 'soundtrack', name: 'Soundtrack', color: '#b8b7e3' },
+  { id: 'experimental', name: 'Experimental', color: '#d0a9df' },
+  { id: 'ambient', name: 'Ambient', color: '#9acacd' },
+  { id: 'singer_songwriter', name: 'Singer-Songwriter', color: '#c3b996' },
+  { id: 'children', name: 'Children', color: '#e9beaa' },
+  { id: 'comedy', name: 'Comedy', color: '#c4d79c' },
+  { id: 'spoken_word', name: 'Spoken Word', color: '#c0c4b0' },
 ];
 
 export const FEATURES = {
@@ -192,8 +214,10 @@ export function buildReadableTreeLayout(graph, availableWidth = 1200) {
   const families = FAMILIES.filter(f => graph.nodes.some(node => node.root_genre_id === f.id));
   const panels = [], nodes = [], routes = [], edges = [], segments = [];
   const layers = [], parents = new Map(), children = new Map();
-  let offset = 0, height = 420, beforeCrossings = 0, afterCrossings = 0;
+  const columnCount = Math.min(3, Math.max(1, families.length));
+  let offset = 0, top = 0, rowHeight = 0, widthTotal = 700, height = 420, beforeCrossings = 0, afterCrossings = 0;
   for (const family of families) {
+    if (panels.length && panels.length % columnCount === 0) { top += rowHeight + 24; offset = 0; rowHeight = 0; }
     const familyNodes = graph.nodes.filter(node => node.root_genre_id === family.id);
     const ids = new Set(familyNodes.map(node => node.id));
     const tree = buildTreeLayout({ nodes: familyNodes, edges: graph.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target)) });
@@ -202,19 +226,46 @@ export function buildReadableTreeLayout(graph, availableWidth = 1200) {
     const tierPositions = [32];
     for (let rank = 1; rank < tierCount; rank++) tierPositions.push(tierPositions[rank - 1] + (rank === 1 ? 105 : labelWidths[rank - 1] + 65));
     const minWidth = Math.max(350, tierPositions.at(-1) + labelWidths.at(-1) + 60);
-    const width = Math.max(minWidth, (availableWidth - 32) / families.length);
+    const width = Math.max(minWidth, (availableWidth - 32) / columnCount);
     if (tierCount > 2) for (let rank = 1; rank < tierCount; rank++) tierPositions[rank] += (width - minWidth) * rank / (tierCount - 1);
-    for (const node of tree.nodes) nodes.push({ ...node, x: offset + tierPositions[node.layer], y: 128 + (node.y - 120) * .82, panelIndex: panels.length });
-    panels.push({ ...family, start: offset, size: width, subgenreCount: familyNodes.filter(n => n.level === 1).length, variantCount: familyNodes.filter(n => n.level === 2).length });
+    const panelHeight = Math.max(260, ...tree.nodes.map(node => 128 + (node.y - 120) * .82 + 56));
+    for (const node of tree.nodes) nodes.push({ ...node, x: offset + tierPositions[node.layer], y: top + 128 + (node.y - 120) * .82, panelIndex: panels.length });
+    panels.push({ ...family, start: offset, top, size: width, height: panelHeight, subgenreCount: familyNodes.filter(n => n.level === 1).length, variantCount: familyNodes.filter(n => n.level === 2).length });
     tree.layers.forEach((layer, rank) => (layers[rank] ||= []).push(...layer));
     for (const [id, value] of tree.parents) parents.set(id, value);
     for (const [id, value] of tree.children) children.set(id, value);
     routes.push(...tree.routes); edges.push(...tree.edges); segments.push(...tree.segments);
     beforeCrossings += tree.beforeCrossings; afterCrossings += tree.afterCrossings;
-    height = Math.max(height, 128 + (tree.height - 120) * .82);
+    rowHeight = Math.max(rowHeight, panelHeight);
+    height = Math.max(height, top + panelHeight);
     offset += width;
+    widthTotal = Math.max(widthTotal, offset + 24);
   }
-  return { ...graph, nodes, byId: new Map(nodes.map(node => [node.id, node])), routes, edges, segments, layers, parents, children, beforeCrossings, afterCrossings, panels, width: Math.max(700, offset + 24), height, mode: 'tree' };
+  return { ...graph, nodes, byId: new Map(nodes.map(node => [node.id, node])), routes, edges, segments, layers, parents, children, beforeCrossings, afterCrossings, panels, width: widthTotal, height, mode: 'tree' };
+}
+
+// One global layered DAG: shared genres appear once, and every parent has a route.
+// The same normalized graph supports the reference's top-to-bottom orientation
+// and a horizontal orientation with unrotated names.
+export function buildConnectedLayout(graph, { direction = 'down' } = {}) {
+  const tree = buildTreeLayout(graph);
+  const vertical = direction === 'down';
+  const dense = vertical && tree.layers.some(layer => layer.length > 8);
+  const crossSpacing = dense ? 1.4 : vertical ? 6.5 : 1.15;
+  const rankPositions = [vertical ? 190 : 90];
+  for (let rank = 1; rank < tree.layers.length; rank++) {
+    const previous = tree.layers[rank - 1].map(id => tree.byId.get(id));
+    const labelWidth = Math.max(80, ...previous.map(node => (node.name || '').length * 8.5 + 38));
+    rankPositions.push(rankPositions[rank - 1] + (vertical ? 340 : labelWidth + 150));
+  }
+  const nodes = tree.nodes.map(node => {
+    const cross = 170 + (node.y - 120) * crossSpacing;
+    return { ...node, x: vertical ? cross : rankPositions[node.layer], y: vertical ? rankPositions[node.layer] : cross };
+  });
+  const maxLabel = Math.max(100, ...nodes.filter(n => !n.dummy).map(n => n.name.length * 8.5));
+  return { ...tree, nodes, byId: new Map(nodes.map(node => [node.id, node])), direction, dense, rankPositions,
+    width: Math.max(700, ...nodes.map(node => node.x + (vertical ? dense ? maxLabel * .75 : 130 : maxLabel) + 70)),
+    height: Math.max(490, ...nodes.map(node => node.y + (vertical ? 160 : 70))), mode: 'connected', panels: [] };
 }
 
 // Aggregate records with identical feature pairs into one clearly labeled cell.

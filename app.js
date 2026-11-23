@@ -1,13 +1,17 @@
-import { FAMILIES, FEATURES, validateRecords, selectGraph, buildReadableTreeLayout, buildSummaryLayout, edgePath } from './layout.js';
+import { FAMILIES, buildConnectedLayout } from './layout.js';
+import { selectRelationshipGraph } from './relationships.js';
+import { DATASETS, createDataset, splitPaths } from './datasets.js';
 
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 const familyById = new Map(FAMILIES.map(f => [f.id, f]));
-const defaults = () => ({ families: new Set(FAMILIES.map(f => f.id)), variants: 'subgenres', query: '', x: 'depth', y: 'order', focusId: '', selectedId: '', cellKey: '' });
+const defaults = () => ({ datasetId: 'original', families: new Set(FAMILIES.map(f => f.id)), variants: 'subgenres', query: '', focusId: '', selectedId: '', sharedOnly: true, direction: 'down', showDummies: true });
 const state = defaults();
 const chart = $('chart'), container = $('chart-container');
-let records = [], recordById = new Map(), sourceChildren = new Map(), graph, layout, world;
+const datasets = new Map();
+let activeDataset, records = [], relationCatalog, graph, layout, world, detailSourceId = '';
 let scale = 1, hoveredId = '', renderPending = false, searchTimer;
+let viewOffset = { x: 16, y: 16 };
 
 function svgElement(tag, attrs = {}, content) {
   const element = document.createElementNS(NS, tag);
@@ -16,42 +20,46 @@ function svgElement(tag, attrs = {}, content) {
   return element;
 }
 function label(parent, content, attrs = {}) { const element = svgElement('text', attrs, content); parent.append(element); return element; }
-function isTree() { return [state.x, state.y].includes('order'); }
 function color(node) { return familyById.get(node.root_genre_id)?.color || '#c6c9aa'; }
 function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
 
 function initializeControls() {
-  for (const id of ['x-axis', 'y-axis']) for (const [value, feature] of Object.entries(FEATURES)) {
-    if (value === 'order') continue;
-    const option = document.createElement('option'); option.value = value; option.textContent = feature.label; $(id).append(option);
+  for (const dataset of DATASETS) {
+    $('dataset-select').append(new Option(dataset.label, dataset.id));
   }
+  $('dataset-select').disabled = false;
+  $('dataset-select').addEventListener('change', event => activateDataset(event.target.value));
   for (const family of FAMILIES) {
     const button = document.createElement('button');
     button.className = 'family-pill'; button.style.setProperty('--family-color', family.color); button.dataset.family = family.id;
     button.innerHTML = `<i aria-hidden="true"></i><span>${family.name}</span><span class="family-count">${records.filter(r => r.root_genre_id === family.id).length}</span>`;
     button.addEventListener('click', () => {
       if (state.families.has(family.id)) state.families.delete(family.id); else state.families.add(family.id);
-      if (state.focusId && !state.families.has(recordById.get(state.focusId)?.root_genre_id)) state.focusId = '';
+      if (state.focusId && !relationCatalog.byId.get(state.focusId)?.familyIds.some(id => state.families.has(id))) state.focusId = '';
       render();
     });
     $('family-filters').append(button);
   }
-  for (const axis of ['x', 'y']) $(`${axis}-axis`).addEventListener('change', event => { state[axis] = event.target.value; state.cellKey = ''; render(); });
-  $('swap-axes').addEventListener('click', () => { [state.x, state.y] = [state.y, state.x]; state.cellKey = ''; render(); });
-  $('feature-view').addEventListener('click', () => { state.x = 'year'; state.y = 'region'; state.cellKey = ''; if (state.variants === 'subgenres') state.variants = 'tagged'; render(); });
-  $('tree-view').addEventListener('click', () => { state.x = 'depth'; state.y = 'order'; state.cellKey = ''; state.variants = 'subgenres'; state.focusId = ''; render(); });
+  $('select-all-families').addEventListener('click', () => { state.families = new Set(FAMILIES.map(f => f.id)); state.focusId = ''; render(); });
+  $('clear-families').addEventListener('click', () => { state.families.clear(); state.focusId = ''; render(); });
   $('variants').addEventListener('change', event => { state.variants = event.target.value; render(); });
-  $('search').addEventListener('input', event => { state.query = event.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(render, 160); });
+  $('search').addEventListener('input', event => { state.query = event.target.value; if (state.query.trim()) state.sharedOnly = false; clearTimeout(searchTimer); searchTimer = setTimeout(render, 160); });
   $('clear-search').addEventListener('click', () => { clearTimeout(searchTimer); state.query = ''; state.focusId = ''; if (!state.families.size) state.families = new Set(FAMILIES.map(f => f.id)); render(); });
-  $('clear-focus').addEventListener('click', () => { state.focusId = ''; state.variants = isTree() ? 'subgenres' : 'tagged'; render(); });
-  $('reset').addEventListener('click', () => { clearTimeout(searchTimer); Object.assign(state, defaults()); render(); });
+  $('clear-focus').addEventListener('click', () => { state.focusId = ''; state.variants = 'subgenres'; render(); });
+  $('reset').addEventListener('click', () => { clearTimeout(searchTimer); const datasetId = state.datasetId; Object.assign(state, defaults(), { datasetId }); detailSourceId = ''; render(); });
   $('record-select').addEventListener('change', event => selectRecord(event.target.value, true));
-  $('cell-select').addEventListener('change', event => selectCell(event.target.value));
   $('zoom-in').addEventListener('click', () => zoomAt(1.2));
   $('zoom-out').addEventListener('click', () => zoomAt(1 / 1.2));
   $('fit').addEventListener('click', resetView);
-  $('use-family-axis').addEventListener('click', () => { if (state.x === 'year') state.y = 'family'; else state.x = 'family'; state.cellKey = ''; render(); });
   $('export').addEventListener('click', exportSvg);
+  $('shared-only').addEventListener('change', event => { state.sharedOnly = event.target.checked; render(); });
+  $('layer-direction').addEventListener('change', event => { state.direction = event.target.value; render(); });
+  $('show-dummies').addEventListener('change', event => { state.showDummies = event.target.checked; world?.querySelectorAll('.dummy-node').forEach(node => { node.style.display = state.showDummies ? '' : 'none'; }); });
+  $('latin-pop-example').addEventListener('click', () => {
+    state.families.add('pop'); state.families.add('latin'); state.query = 'Latin Pop'; state.focusId = ''; state.sharedOnly = false;
+    state.selectedId = relationCatalog.recordToNodeId.get('pop__latin-pop');
+    render();
+  });
   new ResizeObserver(() => {
     if (!layout || renderPending) return;
     renderPending = true;
@@ -59,134 +67,134 @@ function initializeControls() {
   }).observe(container);
 }
 
+function activateDataset(id) {
+  const dataset = datasets.get(id);
+  if (!dataset) return;
+  clearTimeout(searchTimer);
+  const previousSource = detailSourceId;
+  state.datasetId = id; activeDataset = dataset; records = dataset.records; relationCatalog = dataset.catalog;
+  detailSourceId = dataset.recordById.has(previousSource) ? previousSource : '';
+  state.focusId = relationCatalog.recordToNodeId.get(state.focusId) || state.focusId;
+  if (!relationCatalog.byId.has(state.focusId)) state.focusId = '';
+  render();
+  const selectedLabel = world?.querySelector('.selected-node .graph-label');
+  if (selectedLabel) {
+    const bounds = selectedLabel.getBoundingClientRect(), viewport = container.getBoundingClientRect();
+    if (bounds.bottom > viewport.top + container.clientHeight - 20) container.scrollTop += bounds.bottom - viewport.top - container.clientHeight + 20;
+    if (bounds.right > viewport.left + container.clientWidth - 20) container.scrollLeft += bounds.right - viewport.left - container.clientWidth + 20;
+  }
+}
+
 function syncControls() {
-  $('x-axis').value = state.x; $('y-axis').value = state.y; $('variants').value = state.variants; $('search').value = state.query;
+  $('dataset-select').value = state.datasetId; $('variants').value = state.variants; $('search').value = state.query;
+  $('dataset-status').textContent = `${activeDataset.file} · ${records.length.toLocaleString()} records · ${activeDataset.description}`;
+  $('source-download').href = activeDataset.file;
   for (const button of $('family-filters').children) button.setAttribute('aria-pressed', String(state.families.has(button.dataset.family)));
-  for (const [id, active] of [['tree-view', isTree()], ['feature-view', !isTree()]]) { $(id).classList.toggle('active', active); $(id).setAttribute('aria-pressed', String(active)); }
-  $('axis-controls').hidden = isTree();
-  $('chart-title').textContent = isTree() ? 'GENRE BRANCHES / SUGIYAMA' : `${FEATURES[state.x].short} × ${FEATURES[state.y].short}`.toUpperCase();
-  $('chart-guidance').textContent = isTree() ? 'Follow each family separately. Click a name to inspect it, or + to open its variants.' : 'Each cell groups genres with the same tags. Click a count to see its genres. Connections appear for the selected genre only.';
+  $('family-selection-count').textContent = `${state.families.size} of ${FAMILIES.length} selected`;
+  $('select-all-families').disabled = state.families.size === FAMILIES.length && !state.focusId;
+  $('clear-families').disabled = !state.families.size;
+  $('shared-only').checked = state.sharedOnly; $('show-dummies').checked = state.showDummies; $('layer-direction').value = state.direction;
+  $('chart-title').textContent = `SUGIYAMA / ${activeDataset.label.toUpperCase()}`;
+  $('chart-guidance').textContent = 'Switch datasets to compare recorded parents. Shared names appear once; click a genre for its parents and paths, or + to open its children.';
+  $('extra-parent-legend').hidden = state.datasetId !== 'enriched';
   const familyRecords = records.filter(row => state.families.has(row.root_genre_id));
   $('total-stat').textContent = familyRecords.length.toLocaleString();
   $('subgenre-stat').textContent = familyRecords.filter(row => row.level === 1).length;
   $('region-stat').textContent = new Set(familyRecords.map(row => row.region).filter(Boolean)).size;
   $('focus-status').hidden = !state.focusId; $('clear-focus').hidden = !state.focusId;
-  $('focus-status').textContent = state.focusId ? `Branch: ${recordById.get(state.focusId).name}` : '';
-  $('feature-hint').hidden = isTree() || ![state.x, state.y].includes('year') || ![state.x, state.y].includes('region');
-  $('cell-filter').hidden = isTree();
-  $('root-legend').hidden = !isTree();
-  $('legend-label').textContent = isTree() ? 'Named subgenres / variants' : 'Counts of genres with matching tags';
+  $('focus-status').textContent = state.focusId ? `Branch: ${relationCatalog.byId.get(state.focusId)?.name}` : '';
 }
 
 function render() {
   syncControls();
-  graph = selectGraph(records, { families: [...state.families], variants: state.variants, query: state.query, focusId: state.focusId });
-  layout = isTree() ? buildReadableTreeLayout(graph, container.clientWidth - 32) : buildSummaryLayout(graph, state.x, state.y, container.clientWidth - 32);
+  const options = { families: [...state.families], variants: state.variants, query: state.query, focusId: state.focusId, sharedOnly: state.sharedOnly };
+  graph = selectRelationshipGraph(relationCatalog, options);
+  layout = buildConnectedLayout(graph, { direction: state.direction });
+  state.selectedId = relationCatalog.recordToNodeId.get(state.selectedId) || state.selectedId;
   if (!layout.byId.has(state.selectedId)) state.selectedId = '';
-  if (!layout.cellsByKey?.has(state.cellKey)) state.cellKey = '';
   hoveredId = ''; $('tooltip').hidden = true;
   $('loading-state').hidden = true; $('empty-state').hidden = graph.nodes.length > 0; $('export').disabled = !graph.nodes.length;
   const contextCount = graph.nodes.length - graph.matchedIds.size;
-  $('graph-count').textContent = `${isTree() ? '' : `${layout.cells.length} groups · `}${graph.nodes.length} genres${graph.query ? ` · ${graph.matchedIds.size} matches${contextCount ? ` + ${contextCount} ancestors` : ''}` : ''}`;
-  drawGraph(); updateCellOptions(); updateRecordOptions(); updateCellDetails(); updateDetails(); updateDataNote(); resetView();
+  $('graph-count').textContent = `${graph.edges.length} links · ${graph.nodes.length} genres${contextCount ? ` · ${contextCount} parent context` : ''}`;
+  drawGraph(); updateRecordOptions(); updateDetails(); updateDataNote(); resetView();
 }
 
 function drawGraph() {
   chart.replaceChildren();
-  chart.append(svgElement('title', {}, isTree() ? 'Three separate, labeled genre family trees' : `${FEATURES[state.x].short} × ${FEATURES[state.y].short}: grouped genre records`));
-  chart.append(svgElement('desc', {}, `${graph.nodes.length} genre records. Names are kept at readable size; scroll to explore. The inspection controls below offer keyboard navigation. Missing tags are never inferred.`));
+  chart.dataset.dataset = state.datasetId;
+  chart.append(svgElement('title', {}, `${activeDataset.label}: connected music genres`));
+  chart.append(svgElement('desc', {}, `${activeDataset.file}: ${graph.nodes.length} genre nodes, ${graph.edges.length} parent links. Parents are read from the selected CSV. Scroll to explore or use the inspection controls below.`));
   world = svgElement('g', { id: 'graph-world' }); chart.append(world);
-  if (isTree()) drawTree(); else drawSummary();
+  drawTree();
 }
 
 function drawTree() {
-  const panels = svgElement('g', { class: 'family-panels' });
-  for (const panel of layout.panels) {
-    panels.append(svgElement('rect', { x: panel.start + 8, y: 8, width: panel.size - 16, height: layout.height - 20, rx: 5, fill: '#151d17', stroke: '#354332' }));
-    label(panels, panel.name, { x: panel.start + 27, y: 45, fill: panel.color, 'font-family': 'Georgia,serif', 'font-size': 25 });
-    label(panels, `${panel.subgenreCount} ${panel.subgenreCount === 1 ? 'subgenre' : 'subgenres'}${panel.variantCount ? ` · ${panel.variantCount} variants` : ''}`, { x: panel.start + 27, y: 70, fill: '#acbaa5', 'font-size': 13 });
-    panels.append(svgElement('line', { x1: panel.start + 25, x2: panel.start + panel.size - 25, y1: 90, y2: 90, stroke: '#384632' }));
+  const defs = svgElement('defs');
+  for (const family of FAMILIES) {
+    const marker = svgElement('marker', { id: `arrow-${family.id}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto-start-reverse' });
+    marker.append(svgElement('path', { d: 'M0,0 L10,5 L0,10 Z', fill: family.color })); defs.append(marker);
   }
-  world.append(panels);
+  chart.insertBefore(defs, world);
+  const axes = svgElement('g', { class: 'connected-layers' });
+  for (const [rank, pos] of layout.rankPositions.entries()) {
+    const title = `LAYER ${rank + 1}${rank === 0 ? ' / SOURCES' : rank === layout.layers.length - 1 ? ' / SINKS' : ' / INTERMEDIATE'}`;
+    if (layout.direction === 'down') {
+      axes.append(svgElement('line', { x1: 10, x2: layout.width - 20, y1: pos, y2: pos, class: 'axis-grid' }));
+      label(axes, title, { x: 10, y: pos + 44, class: 'connected-layer-label' });
+    } else {
+      axes.append(svgElement('line', { x1: pos, x2: pos, y1: 50, y2: layout.height - 20, class: 'axis-grid' }));
+      label(axes, title, { x: pos, y: 35, class: 'connected-layer-label' });
+    }
+  }
+  world.append(axes);
   const edges = svgElement('g', { class: 'edges' });
   for (const edge of layout.routes) {
     const source = layout.byId.get(edge.source), target = layout.byId.get(edge.target);
-    const path = svgElement('path', { d: edgePath(source, target, { tree: true }), class: 'graph-edge', stroke: color(source), fill: 'none', 'stroke-width': 1.25, 'stroke-opacity': .4, 'data-source': source.id, 'data-target': target.id });
+    const points = edge.route.map(id => ({ ...layout.byId.get(id) }));
+    const incoming = graph.edges.filter(candidate => candidate.target === target.id);
+    const port = incoming.length > 1 ? (incoming.findIndex(candidate => candidate.source === source.id) / (incoming.length - 1) * 2 - 1) * 4 : 0;
+    const inset = Math.sqrt(64 - port * port);
+    // Separate arrow tips so two incoming parents remain visibly distinct.
+    if (layout.direction === 'down') { points.at(-1).x += port; points.at(-1).y -= inset; }
+    else { points.at(-1).x -= inset; points.at(-1).y += port; }
+    let d = `M${points[0].x},${points[0].y}`;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      if (layout.direction === 'down') { const middle = (a.y + b.y) / 2; d += ` C${a.x},${middle} ${b.x},${middle} ${b.x},${b.y}`; }
+      else { const middle = (a.x + b.x) / 2; d += ` C${middle},${a.y} ${middle},${b.y} ${b.x},${b.y}`; }
+    }
+    const path = svgElement('path', { d, class: 'graph-edge', stroke: color(source), fill: 'none', 'stroke-width': 1.35, 'stroke-opacity': .55,
+      'stroke-dasharray': edge.kind === 'taxonomy' ? 'none' : '6 4', 'marker-end': `url(#arrow-${source.root_genre_id})`,
+      'data-source': source.id, 'data-target': target.id, 'data-kind': edge.kind });
+    path.append(svgElement('title', {}, `${source.name} → ${target.name}\n${edge.evidence.join('\n')}`));
     edges.append(path);
   }
   world.append(edges);
+  for (const node of layout.nodes.filter(n => n.dummy)) world.append(svgElement('circle', { class: 'dummy-node', cx: node.x, cy: node.y, r: 3.5, fill: '#9ca59b', stroke: '#182018', 'stroke-width': 1, 'pointer-events': 'none', style: state.showDummies ? '' : 'display:none' }));
   const nodes = svgElement('g', { class: 'nodes' });
   for (const node of layout.nodes.filter(n => !n.dummy)) {
-    const group = svgElement('g', { class: 'graph-node', 'data-id': node.id, transform: `translate(${node.x},${node.y})`, 'aria-hidden': 'true' });
-    group.append(svgElement('rect', { class: 'hit-area', x: -12, y: -14, width: node.level === 0 ? 26 : Math.max(45, node.name.length * 7.8 + 30), height: 29, rx: 3, fill: 'transparent' }));
-    if (node.level === 0) group.append(svgElement('path', { class: 'root-diamond', d: 'M0,-7L7,0L0,7L-7,0Z', fill: '#151d17', stroke: color(node), 'stroke-width': 1.6 }));
-    else {
-      group.append(svgElement('circle', { class: 'node-dot', r: 4, fill: color(node) }));
-      label(group, node.name, { class: 'graph-label', fill: '#e5e4d4', x: 14, y: 5, 'font-size': 14 });
-    }
+    const parentCount = relationCatalog.parents.get(node.id).length;
+    const group = svgElement('g', { class: 'graph-node', 'data-id': node.id, 'data-parent-count': parentCount, 'data-layer': node.layer, transform: `translate(${node.x},${node.y})`, 'aria-hidden': 'true' });
+    group.append(svgElement('circle', { class: 'hit-area', r: 12, fill: 'transparent' }));
+    group.append(svgElement('circle', { class: 'node-dot', r: node.level === 0 ? 6 : 5, fill: node.level === 0 ? color(node) : '#172019', stroke: parentCount > 1 ? '#e1e8cc' : color(node), 'stroke-width': parentCount > 1 ? 2 : 1.5 }));
+    const attrs = layout.direction === 'down' ? layout.dense ? { x: 12, y: -11, transform: 'rotate(-50)', 'text-anchor': 'start' } : { x: 0, y: 30, 'text-anchor': 'middle' } : { x: 15, y: 5, 'text-anchor': 'start' };
+    label(group, node.name, { ...attrs, class: 'graph-label', fill: node.level === 0 ? color(node) : '#e5e4d4', 'font-size': 14, 'font-weight': node.level === 0 || parentCount > 1 ? 600 : 400 });
     nodes.append(group);
-    const childCount = sourceChildren.get(node.id)?.length || 0;
-    if (node.level === 1 && childCount && !(layout.children.get(node.id)?.length)) {
-      const panel = layout.panels[node.panelIndex];
-      const open = svgElement('g', { class: 'open-branch', 'data-open-id': node.id, transform: `translate(${panel.start + panel.size - 38},${node.y})` });
-      open.append(svgElement('rect', { x: -13, y: -12, width: 26, height: 25, rx: 4, fill: '#263424', stroke: '#53654a' }));
-      label(open, '+', { x: 0, y: 6, 'text-anchor': 'middle', fill: panel.color, 'font-size': 20 });
+    const childCount = relationCatalog.children.get(node.id)?.length || 0;
+    if (node.level > 0 && childCount) {
+      const open = svgElement('g', { class: 'open-branch', 'data-open-id': node.id, transform: `translate(${node.x + (layout.direction === 'down' ? 21 : node.name.length * 8.5 + 35)},${node.y + (layout.direction === 'down' ? 15 : 0)})` });
+      open.append(svgElement('rect', { x: -9, y: -9, width: 18, height: 18, rx: 3, fill: '#263424', stroke: '#53654a' }));
+      label(open, '+', { x: 0, y: 5, 'text-anchor': 'middle', fill: color(node), 'font-size': 16 });
       open.append(svgElement('title', {}, `Open ${node.name}: ${childCount} variants`)); nodes.append(open);
     }
   }
   world.append(nodes);
 }
 
-function drawSummary() {
-  const axes = svgElement('g', { class: 'axes' });
-  const right = layout.width - 30, bottom = layout.height - 40;
-  for (const band of layout.bandsX) {
-    if (band.value === null) axes.append(svgElement('rect', { x: band.start, y: 105, width: band.size, height: bottom - 105, fill: '#b5a47c', opacity: .035 }));
-    axes.append(svgElement('line', { x1: band.start, x2: band.start, y1: 96, y2: bottom, class: 'axis-grid' }));
-    label(axes, band.label, { x: band.start + band.size / 2, y: 80, class: `summary-axis${band.value === null ? ' not-specified' : ''}`, 'text-anchor': 'middle' });
-  }
-  for (const band of layout.bandsY) {
-    axes.append(svgElement('line', { x1: 170, x2: right, y1: band.start, y2: band.start, class: 'axis-grid' }));
-    label(axes, band.label, { x: 155, y: band.start + band.size / 2 + 5, class: `summary-axis${band.value === null ? ' not-specified' : ''}`, 'text-anchor': 'end' });
-  }
-  label(axes, FEATURES[state.x].caption, { x: 175, y: 35, class: 'summary-caption' });
-  label(axes, FEATURES[state.y].short.toUpperCase(), { x: 155, y: 35, class: 'summary-caption', 'text-anchor': 'end' });
-  world.append(axes);
-  const cells = svgElement('g', { class: 'summary-cells' });
-  for (const cell of layout.cells) {
-    const group = svgElement('g', { class: 'feature-cell', 'data-cell': cell.key, transform: `translate(${cell.x},${cell.y})` });
-    group.append(svgElement('rect', { class: 'cell-background', x: -cell.width / 2, y: -22, width: cell.width, height: 44, rx: 5, fill: '#202c20', stroke: '#53644a' }));
-    label(group, `${cell.nodes.length} ${cell.nodes.length === 1 ? 'genre' : 'genres'}`, { x: 0, y: 1, 'text-anchor': 'middle', fill: '#e4e8d7', 'font-size': 15 });
-    let start = -cell.width / 2 + 11;
-    for (const family of FAMILIES) {
-      const count = cell.nodes.filter(node => node.root_genre_id === family.id).length;
-      if (!count) continue;
-      const width = (cell.width - 22) * count / cell.nodes.length;
-      group.append(svgElement('rect', { x: start, y: 11, width, height: 3, fill: family.color })); start += width;
-    }
-    group.append(svgElement('title', {}, `${cell.label}: ${cell.nodes.length} records. Click to inspect.`));
-    cells.append(group);
-  }
-  world.append(cells); drawSelectedConnections();
-}
-
-function drawSelectedConnections() {
-  world?.querySelector('.selection-links')?.remove();
-  if (isTree() || !state.selectedId || !world) return;
-  const group = svgElement('g', { class: 'selection-links', 'pointer-events': 'none' });
-  let node = layout.byId.get(state.selectedId);
-  while (node?.parent_genre_id) {
-    const parent = layout.byId.get(node.parent_genre_id);
-    if (!parent) break;
-    if (parent.cellKey !== node.cellKey) group.append(svgElement('path', { d: edgePath(parent, node), fill: 'none', stroke: color(node), 'stroke-width': 2, 'stroke-dasharray': '5 4' }));
-    node = parent;
-  }
-  world.insertBefore(group, world.querySelector('.summary-cells'));
-}
-
 function applyTransform() {
   if (!world) return;
-  world.setAttribute('transform', `translate(16,16) scale(${scale})`);
+  viewOffset = { x: Math.max(16, (container.clientWidth - layout.width * scale) / 2), y: Math.max(16, (container.clientHeight - layout.height * scale) / 2) };
+  world.setAttribute('transform', `translate(${viewOffset.x},${viewOffset.y}) scale(${scale})`);
   chart.style.width = `${Math.max(container.clientWidth - 2, layout.width * scale + 32)}px`;
   chart.style.height = `${Math.max(container.clientHeight - 2, layout.height * scale + 32)}px`;
   $('zoom-value').textContent = `${Math.round(scale * 100)}%`;
@@ -195,55 +203,33 @@ function applyTransform() {
 function resetView() { scale = 1; applyTransform(); container.scrollTop = 0; container.scrollLeft = 0; }
 function zoomAt(factor, x = container.clientWidth / 2, y = container.clientHeight / 2) {
   if (!layout) return;
-  const previous = scale, left = container.scrollLeft, top = container.scrollTop;
+  const worldX = (container.scrollLeft + x - viewOffset.x) / scale, worldY = (container.scrollTop + y - viewOffset.y) / scale;
   scale = Math.max(.85, Math.min(2.5, scale * factor)); applyTransform();
-  container.scrollLeft = (left + x) * scale / previous - x;
-  container.scrollTop = (top + y) * scale / previous - y;
+  container.scrollLeft = worldX * scale + viewOffset.x - x;
+  container.scrollTop = worldY * scale + viewOffset.y - y;
 }
 function ancestorIds(id) {
-  const ids = new Set();
-  while (id && !ids.has(id)) { ids.add(id); id = layout.byId.get(id)?.parent_genre_id; }
+  const ids = new Set(id ? [id] : []), queue = [...ids];
+  for (let i = 0; i < queue.length; i++) for (const parent of layout.parents.get(queue[i]) || []) if (!ids.has(parent)) { ids.add(parent); queue.push(parent); }
   return ids;
 }
 function highlight(id) {
   if (!world) return;
   const active = id ? ancestorIds(id) : null;
-  if (active) for (const child of layout.children.get(id) || []) active.add(child);
-  for (const edge of world.querySelectorAll('.graph-edge')) edge.style.opacity = active ? (active.has(edge.dataset.source) && active.has(edge.dataset.target) ? '1' : '.3') : '1';
+  if (active) {
+    const queue = [id];
+    for (let i = 0; i < queue.length; i++) for (const child of layout.children.get(queue[i]) || []) if (!active.has(child)) { active.add(child); queue.push(child); }
+  }
+  for (const edge of world.querySelectorAll('.graph-edge')) edge.style.opacity = active ? (active.has(edge.dataset.source) && active.has(edge.dataset.target) ? '1' : '.14') : '1';
   for (const group of world.querySelectorAll('.graph-node')) {
     group.classList.toggle('selected-node', group.dataset.id === id);
     group.style.opacity = '1';
   }
-  const selectedCell = state.cellKey || layout.byId.get(state.selectedId)?.cellKey;
-  for (const cell of world.querySelectorAll('.feature-cell')) cell.classList.toggle('selected-cell', cell.dataset.cell === selectedCell);
 }
 
-function updateCellOptions() {
-  const select = $('cell-select'); select.replaceChildren(new Option('All groups', ''));
-  for (const cell of layout.cells || []) select.append(new Option(`${cell.label} (${cell.nodes.length})`, cell.key));
-  select.value = state.cellKey;
-}
-function selectCell(key) {
-  state.cellKey = layout.cellsByKey?.has(key) ? key : '';
-  if (state.selectedId && layout.byId.get(state.selectedId)?.cellKey !== state.cellKey) state.selectedId = '';
-  $('cell-select').value = state.cellKey;
-  updateRecordOptions(); updateCellDetails(); updateDetails(); drawSelectedConnections(); highlight(state.selectedId);
-}
-function updateCellDetails() {
-  const cell = layout.cellsByKey?.get(state.cellKey), panel = $('cell-details');
-  panel.hidden = !cell; panel.replaceChildren(); if (!cell) return;
-  const heading = document.createElement('strong'); heading.textContent = `${cell.label} · ${cell.nodes.length} genres`;
-  const close = document.createElement('button'); close.className = 'text-link'; close.textContent = 'Clear group ×'; close.addEventListener('click', () => selectCell(''));
-  const list = document.createElement('div'); list.className = 'cell-records';
-  for (const node of [...cell.nodes].sort((a, b) => a.name.localeCompare(b.name))) {
-    const button = document.createElement('button'); button.textContent = node.name; button.style.setProperty('--family-color', color(node));
-    button.addEventListener('click', () => selectRecord(node.id)); list.append(button);
-  }
-  panel.append(heading, close, list);
-}
 function updateRecordOptions() {
   const select = $('record-select'); select.replaceChildren(new Option('Choose a genre…', ''));
-  const visible = layout.cellsByKey?.get(state.cellKey)?.nodes || graph.nodes;
+  const visible = graph.nodes;
   for (const family of FAMILIES) {
     const nodes = visible.filter(node => node.root_genre_id === family.id).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
     if (!nodes.length) continue;
@@ -253,39 +239,46 @@ function updateRecordOptions() {
   select.value = state.selectedId; select.disabled = !visible.length;
 }
 function selectRecord(id, center = false) {
+  id = relationCatalog.recordToNodeId.get(id) || id;
+  if (id !== state.selectedId) detailSourceId = '';
   state.selectedId = layout.byId.has(id) ? id : '';
-  if (state.cellKey && layout.byId.get(id)?.cellKey !== state.cellKey) { state.cellKey = ''; updateCellOptions(); updateRecordOptions(); updateCellDetails(); }
-  $('record-select').value = state.selectedId; updateDetails(); drawSelectedConnections(); highlight(state.selectedId);
+  $('record-select').value = state.selectedId; updateDetails(); highlight(state.selectedId);
   if (center && state.selectedId) {
     const node = layout.byId.get(state.selectedId);
-    container.scrollLeft = node.x * scale + 16 - container.clientWidth / 2;
-    container.scrollTop = node.y * scale + 16 - container.clientHeight / 2;
+    container.scrollLeft = node.x * scale + viewOffset.x - container.clientWidth / 2;
+    container.scrollTop = node.y * scale + viewOffset.y - container.clientHeight / 2;
   }
 }
-function openBranch(id) { state.focusId = id; state.selectedId = id; state.query = ''; state.variants = 'all'; state.cellKey = ''; render(); }
+function openBranch(id) { state.focusId = id; state.selectedId = id; state.query = ''; state.variants = 'all'; state.sharedOnly = false; render(); }
 function updateDetails() {
-  const panel = $('record-details'), node = recordById.get(state.selectedId); panel.hidden = !node;
+  const panel = $('record-details'), concept = relationCatalog.byId.get(state.selectedId); panel.hidden = !concept;
+  const sourceRows = concept?.sourceRecords || (concept ? [concept] : []);
+  const node = sourceRows.find(row => row.genre_id === detailSourceId) || sourceRows[0];
   if (!node) { panel.replaceChildren(); return; }
   panel.style.setProperty('--record-color', color(node));
   const metadata = [['LEVEL', ['Main genre', 'Subgenre', 'Expanded variant'][node.level]], ['REGION', node.region || 'Not specified'], ['ERA TAG', node.era || 'Not specified'], ['TEMPO', node.bpm_min > 0 && node.bpm_max > 0 ? `${node.bpm_min}–${node.bpm_max} BPM (approx.)` : 'Not specified'], ['MOOD TAGS', node.tags_mood?.split(',').join(', ') || 'Not specified'], ['CONTEXT TAGS', node.tags_context?.split(',').join(', ') || 'Not specified']];
-  const count = sourceChildren.get(node.genre_id)?.length || 0;
-  panel.innerHTML = `<div><div class="eyebrow">${escapeHtml(node.notes)}</div><h2>${escapeHtml(node.name)}</h2><div class="record-path">${escapeHtml(node.path)}</div></div><dl class="record-metadata">${metadata.map(([key, value]) => `<div><dt>${key}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="record-actions"><button class="close-record" aria-label="Close genre details">×</button>${count ? `<button class="focus-branch">Open ${count} children ↗</button>` : '<span class="record-path">Leaf of this taxonomy</span>'}</div>`;
+  const count = relationCatalog.children.get(concept.id)?.length || 0;
+  const parentEdges = relationCatalog.edges.filter(edge => edge.target === concept.id);
+  const parentInfo = parentEdges.length ? `<div class="parent-connections"><span>DIRECT PARENTS</span>${parentEdges.map(edge => `<div><strong>${escapeHtml(relationCatalog.byId.get(edge.source).name)}</strong><small>${edge.kind === 'enriched' ? 'Enriched extra parent' : 'Original parent'}</small></div>`).join('')}</div>` : '';
+  const sourcePicker = sourceRows.length > 1 ? `<label class="source-picker">SOURCE RECORD <select id="metadata-source">${sourceRows.map(row => `<option value="${escapeHtml(row.genre_id)}"${row.genre_id === node.genre_id ? ' selected' : ''}>${escapeHtml(row.root_name)} / ${escapeHtml(row.name)}</option>`).join('')}</select></label>` : '';
+  const paths = [...new Set(sourceRows.flatMap(row => splitPaths(row.all_paths || row.path)))];
+  const pathsInfo = `<details class="all-paths"${paths.length > 1 ? ' open' : ''}><summary>Paths in ${escapeHtml(activeDataset.label)} (${paths.length})</summary><ul>${paths.map(path => `<li>${escapeHtml(path)}</li>`).join('')}</ul></details>`;
+  panel.innerHTML = `<div><div class="eyebrow">${sourceRows.length > 1 ? `Shared genre · ${sourceRows.length} source records` : escapeHtml(node.notes)}</div><h2>${escapeHtml(node.name)}</h2><div class="record-path">${escapeHtml(node.path)}</div>${sourcePicker}${parentInfo}${pathsInfo}</div><dl class="record-metadata">${metadata.map(([key, value]) => `<div><dt>${key}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl><div class="record-actions"><button class="close-record" aria-label="Close genre details">×</button>${count ? `<button class="focus-branch">Open ${count} children ↗</button>` : '<span class="record-path">Leaf of this graph</span>'}</div>`;
   panel.querySelector('.close-record').addEventListener('click', () => selectRecord(''));
-  panel.querySelector('.focus-branch')?.addEventListener('click', () => openBranch(node.genre_id));
+  panel.querySelector('.focus-branch')?.addEventListener('click', () => openBranch(concept.id));
+  panel.querySelector('#metadata-source')?.addEventListener('change', event => { detailSourceId = event.target.value; updateDetails(); });
 }
 function updateDataNote() {
   $('coverage-count').textContent = `${graph.nodes.filter(n => n.era).length} era-tagged / ${graph.nodes.filter(n => n.region).length} region-tagged`;
-  $('data-note-text').innerHTML = isTree() ? `<strong>Readable layers.</strong> Each family has its own panel. Layer crossings: ${layout.beforeCrossings} → ${layout.afterCrossings}. Scroll to explore; labels stay readable.` : '<strong>Counted, not overlapped.</strong> One cell per pair of feature values; the colored bar shows its genre families. Years are decade tags, not origin dates. Missing tags are not inferred.';
+  $('data-note-text').innerHTML = `<strong>${escapeHtml(activeDataset.label)}.</strong> ${state.datasetId === 'enriched' ? 'Solid arrows are original parents; dashed arrows are extra parents from the enriched CSV.' : 'Arrows use the original CSV parent links.'} Grey points route long edges. Crossings: ${layout.beforeCrossings} → ${layout.afterCrossings}.`;
 }
 function showTooltip(event, target) {
   const tooltip = $('tooltip');
-  if (target?.dataset.cell) {
-    const cell = layout.cellsByKey.get(target.dataset.cell);
-    tooltip.innerHTML = `<strong>${escapeHtml(cell.label)}</strong><span>${cell.nodes.length} genres · click to inspect</span>${FAMILIES.map(f => { const n = cell.nodes.filter(node => node.root_genre_id === f.id).length; return n ? `<span style="color:${f.color}">${f.name}: ${n}</span>` : ''; }).join('')}`;
-  } else {
-    const id = target?.dataset.id || target?.dataset.target || target?.dataset.openId, node = recordById.get(id);
+  {
+    const id = target?.dataset.id || target?.dataset.target || target?.dataset.openId, node = relationCatalog.byId.get(id);
     if (!node) { tooltip.hidden = true; return; }
-    tooltip.innerHTML = `<strong style="color:${color(node)}">${escapeHtml(node.name)}</strong><span>${escapeHtml(node.path)}</span><span>Era: ${escapeHtml(node.era || 'Not specified')} · Region: ${escapeHtml(node.region || 'Not specified')}</span>`;
+    const parents = relationCatalog.parents.get(id).map(parent => relationCatalog.byId.get(parent).name).join(' + ');
+    tooltip.innerHTML = `<strong style="color:${color(node)}">${escapeHtml(node.name)}</strong><span>${parents ? `Parents: ${escapeHtml(parents)}` : escapeHtml(node.path)}</span><span>${node.sourceRecords?.length > 1 ? `${node.sourceRecords.length} source records combined · ` : ''}Click to inspect</span>`;
   }
   tooltip.hidden = false;
   tooltip.style.left = `${Math.max(8, Math.min(event.clientX + 16, window.innerWidth - tooltip.offsetWidth - 12))}px`;
@@ -312,7 +305,7 @@ document.addEventListener('mousemove', event => {
 });
 chart.addEventListener('mousemove', event => {
   if (drag) return;
-  const target = event.target.closest('.graph-node,.graph-edge,.feature-cell,.open-branch');
+  const target = event.target.closest('.graph-node,.graph-edge,.open-branch');
   const id = target?.dataset.id || target?.dataset.target || '';
   if (id !== hoveredId) { hoveredId = id; highlight(id || state.selectedId); }
   if (target) showTooltip(event, target); else $('tooltip').hidden = true;
@@ -321,9 +314,8 @@ document.addEventListener('mouseup', event => {
   if (!drag || event.button !== 0) return;
   drag = null; chart.classList.remove('dragging');
   if (!dragged) {
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.graph-node,.graph-edge,.feature-cell,.open-branch');
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.graph-node,.graph-edge,.open-branch');
     if (target?.dataset.openId) openBranch(target.dataset.openId);
-    else if (target?.dataset.cell) selectCell(target.dataset.cell);
     else if (target) selectRecord(target.dataset.id || target.dataset.target);
   }
 });
@@ -350,17 +342,25 @@ function exportSvg() {
   clone.querySelector('#graph-world').setAttribute('transform', 'translate(16,16)');
   clone.insertBefore(svgElement('rect', { width: '100%', height: '100%', fill: '#111613' }), clone.firstChild);
   const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = `branch-${isTree() ? 'genre-families' : `${state.x}-${state.y}`}.svg`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = `branch-${state.datasetId}-connected-genres.svg`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function start() {
   try {
-    const response = await fetch('music_genres_taxonomy.jsonl');
-    if (!response.ok) throw new Error(`Dataset request failed (${response.status}).`);
-    records = (await response.text()).split(/\r?\n/).filter(line => line.trim()).map(line => JSON.parse(line));
-    recordById = validateRecords(records);
-    for (const record of records) { if (!sourceChildren.has(record.parent_genre_id)) sourceChildren.set(record.parent_genre_id, []); sourceChildren.get(record.parent_genre_id).push(record.genre_id); }
-    initializeControls(); render();
+    const loaded = await Promise.allSettled(DATASETS.map(async config => {
+      const response = await fetch(config.file);
+      if (!response.ok) throw new Error(`${config.file} request failed (${response.status}).`);
+      return createDataset(config.id, await response.text());
+    }));
+    const failures = [];
+    loaded.forEach((result, i) => { if (result.status === 'fulfilled') datasets.set(DATASETS[i].id, result.value); else failures.push(`${DATASETS[i].label}: ${result.reason.message}`); });
+    if (!datasets.size) throw new Error(failures.join(' '));
+    const initialId = datasets.has(state.datasetId) ? state.datasetId : datasets.keys().next().value;
+    activeDataset = datasets.get(initialId); records = activeDataset.records; relationCatalog = activeDataset.catalog;
+    initializeControls();
+    for (const option of $('dataset-select').options) if (!datasets.has(option.value)) { option.disabled = true; option.textContent += ' (unavailable)'; }
+    $('dataset-warning').hidden = !failures.length; $('dataset-warning').textContent = failures.join(' ');
+    activateDataset(initialId);
   } catch (error) {
     $('loading-state').replaceChildren();
     const title = document.createElement('p'); title.textContent = 'The dataset could not be loaded.';

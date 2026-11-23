@@ -6,19 +6,22 @@ import { FAMILIES, FEATURES, validateRecords, selectGraph, assignLayers, reduceC
 const records = readFileSync(new URL('../music_genres_taxonomy.jsonl', import.meta.url), 'utf8').split(/\r?\n/).filter(Boolean).map(JSON.parse);
 const selectedRecords = records.filter(row => FAMILIES.some(f => f.id === row.root_genre_id));
 
-test('the full source is valid and the three families retain every real relationship', () => {
+test('all 25 source families are available and retain every real relationship', () => {
   assert.equal(validateRecords(records).size, 1658);
+  const roots = records.filter(row => row.level === 0);
+  assert.equal(FAMILIES.length, 25);
+  assert.deepEqual(new Map(FAMILIES.map(f => [f.id, f.name])), new Map(roots.map(row => [row.genre_id, row.name])));
   const graph = selectGraph(records, { variants: 'all' });
-  assert.equal(graph.nodes.length, 633);
-  assert.equal(graph.edges.length, 630);
-  assert.equal(graph.nodes.filter(n => n.level === 1).length, 75);
+  assert.equal(graph.nodes.length, 1658);
+  assert.equal(graph.edges.length, 1633);
+  assert.equal(graph.nodes.filter(n => n.level === 1).length, 342);
   const original = new Map(records.map(row => [row.genre_id, row]));
   for (const edge of graph.edges) assert.equal(original.get(edge.target).parent_genre_id, edge.source);
 });
 
 test('filtering preserves ancestors, retains direct subgenres, and handles empty selections', () => {
-  assert.equal(selectGraph(records, { variants: 'subgenres' }).nodes.length, 78);
-  assert.equal(selectGraph(records, { variants: 'tagged' }).nodes.length, 330);
+  assert.equal(selectGraph(records, { variants: 'subgenres' }).nodes.length, 367);
+  assert.equal(selectGraph(records, { variants: 'tagged' }).nodes.length, 955);
   const search = selectGraph(records, { query: 'French House' });
   assert.equal(search.matchedIds.size, 1);
   assert.deepEqual(search.nodes.map(n => n.name).sort(), ['Electronic', 'French House', 'House']);
@@ -92,7 +95,7 @@ test('empty graphs and expanded labels remain valid', () => {
   }
   const graph = selectGraph(records, { variants: 'all' });
   const layout = buildFeatureLayout(graph, 'year', 'region', { allLabels: true });
-  assert.equal(layout.nodes.length, 633);
+  assert.equal(layout.nodes.length, 1658);
   for (const edge of layout.edges) assert(!edgePath(layout.byId.get(edge.source), layout.byId.get(edge.target)).includes('NaN'));
 });
 
@@ -101,19 +104,25 @@ test('schema validation detects duplicate records and dangling parent references
   assert.throws(() => validateRecords([{ ...records[0], parent_genre_id: 'missing' }]), /Missing parent/);
 });
 
-test('the readable overview separates families and keeps all 75 subgenres at fixed spacing', () => {
+test('the readable overview wraps all 25 families and keeps 342 subgenres at fixed spacing', () => {
   const graph = selectGraph(records, { variants: 'subgenres' });
   const layout = buildReadableTreeLayout(graph, 1300);
-  assert.equal(layout.nodes.length, 78);
-  assert.equal(layout.panels.length, 3);
-  assert.equal(layout.nodes.filter(n => n.level === 1).length, 75);
+  assert.equal(layout.nodes.length, 367);
+  assert.equal(layout.panels.length, 25);
+  assert.equal(layout.nodes.filter(n => n.level === 1).length, 342);
+  assert.equal(new Set(layout.panels.map(panel => panel.top)).size, 9);
   for (const [index, panel] of layout.panels.entries()) {
     const nodes = layout.nodes.filter(n => n.panelIndex === index);
     assert(nodes.every(n => n.root_genre_id === panel.id));
+    assert(nodes.every(n => n.x > panel.start && n.x < panel.start + panel.size && n.y >= panel.top + 100 && n.y < panel.top + panel.height));
     for (const layer of [0, 1]) {
       const ordered = nodes.filter(n => n.layer === layer).sort((a, b) => a.y - b.y);
       for (let i = 1; i < ordered.length; i++) assert(ordered[i].y - ordered[i - 1].y >= 27.8);
     }
+  }
+  for (let i = 0; i < layout.panels.length; i++) for (let j = i + 1; j < layout.panels.length; j++) {
+    const a = layout.panels[i], b = layout.panels[j];
+    assert(!(a.start < b.start + b.size && a.start + a.size > b.start && a.top < b.top + b.height && a.top + a.height > b.top), 'Family panels overlap');
   }
   assert(layout.afterCrossings <= layout.beforeCrossings);
 });
@@ -122,12 +131,23 @@ test('grouped feature cells account for every record exactly once without invent
   const graph = selectGraph(records);
   const layout = buildSummaryLayout(graph, 'year', 'region');
   assert.equal(layout.cells.length, 27);
-  assert.equal(layout.cells.reduce((sum, cell) => sum + cell.nodes.length, 0), 330);
-  assert.equal(new Set(layout.cells.flatMap(cell => cell.nodes.map(n => n.id))).size, 330);
+  assert.equal(layout.cells.reduce((sum, cell) => sum + cell.nodes.length, 0), 955);
+  assert.equal(new Set(layout.cells.flatMap(cell => cell.nodes.map(n => n.id))).size, 955);
   assert(layout.cells.every(cell => cell.xValue === null || cell.yValue === null));
   for (const cell of layout.cells) for (const node of cell.nodes) {
     assert.equal(featureValue(node, 'year'), cell.xValue);
     assert.equal(featureValue(node, 'region'), cell.yValue);
   }
   assert.equal(buildSummaryLayout(selectGraph(records, { families: [] }), 'year', 'region').cells.length, 0);
+});
+
+test('every main genre can be selected independently with all its source descendants', () => {
+  for (const family of FAMILIES) {
+    const graph = selectGraph(records, { families: [family.id], variants: 'all' });
+    const expected = records.filter(row => row.root_genre_id === family.id);
+    assert.deepEqual(new Set(graph.nodes.map(node => node.id)), new Set(expected.map(row => row.genre_id)));
+    assert.equal(buildReadableTreeLayout(graph).panels[0].id, family.id);
+    const summary = buildSummaryLayout(graph, 'year', 'region');
+    assert.equal(summary.cells.reduce((sum, cell) => sum + cell.nodes.length, 0), expected.length);
+  }
 });
