@@ -17,6 +17,8 @@ const label = (parent, content, attrs) => parent.appendChild(svgElement('text', 
 export const sugiyamaView = {
   id: 'sugiyama',
   title: 'SUGIYAMA / LAYERED VIEW',
+  legend: '<span><i class="solid-edge-key"></i>Subgenre of</span><span><i class="derived-edge-key"></i>Fusion of (component genre)</span>',
+  note: (graph, layout, state) => `Solid arrows: <strong>subgenre of</strong>. Dashed arrows run from the genres a <strong>fusion</strong> genre combines. Influences are listed in genre details (switch to edge bundling to see them drawn).${state.hideImplied ? ' Links already implied by a longer path are hidden; details still list them.' : ''} Crossings: ${layout.beforeCrossings ?? 0} → ${layout.afterCrossings ?? 0}.`,
   layout: (graph, { direction = 'down' } = {}) => layoutSugiyama(graph, { direction }),
 
   draw({ defs, world, layout, graph, model }) {

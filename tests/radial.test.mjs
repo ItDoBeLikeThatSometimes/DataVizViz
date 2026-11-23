@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { layoutRadial, neighbourhood, topLevelGenres } from '../radial.js';
+import { realModel, fixture } from './helpers.mjs';
+
+const model = realModel();
+const id = name => model.genres.find(g => g.mbName === name).id;
+const dist = (layout, n) => Math.hypot(n.x - layout.center.x, n.y - layout.center.y);
+
+test('the overview is one ring of top-level genres, starting at 12 o\'clock', () => {
+  const layout = layoutRadial(model);
+  assert.equal(layout.mode, 'overview');
+  assert.deepEqual(layout.nodes.map(n => n.id), topLevelGenres(model));
+  assert.equal(layout.nodes[0].id, id('electronic'));
+  assert(Math.abs(layout.nodes[0].angle + Math.PI / 2) < 1e-9);
+  for (const n of layout.nodes) assert(Math.abs(dist(layout, n) - layout.radius[1]) < 1e-6);
+  assert.equal(layoutRadial(model, { families: [model.byId.get(id('jazz')).family] }).nodes.length, 1);
+});
+
+test('search shows matching genres, including genres without drawn links', () => {
+  const layout = layoutRadial(model, { query: 'kaseko' });
+  assert.equal(layout.mode, 'matches');
+  assert.deepEqual(layout.nodes.map(n => n.genre.name).sort(), ['Kaseko', 'Kasékò']);
+});
+
+test('a centre genre shows its whole neighbourhood once, by relation and ring', () => {
+  const techno = model.byId.get(id('techno'));
+  const layout = layoutRadial(model, { center: techno.id });
+  assert.equal(layout.mode, 'focus');
+  assert.equal(layout.nodes[0].id, techno.id);
+  assert.equal(dist(layout, layout.nodes[0]), 0);
+  const nb = neighbourhood(model, techno.id), group = key => layout.nodes.filter(n => n.group === key).map(n => n.id).sort();
+  assert.deepEqual(group('parent'), [id('edm')]);
+  assert.equal(group('subgenre').length, 15);
+  assert.deepEqual(group('influenced'), [...techno.influenced].sort());
+  assert.equal(new Set(layout.nodes.map(n => n.id)).size, layout.nodes.length, 'each genre appears once');
+  assert.equal(layout.edges.length, layout.nodes.length - 1, 'one link per neighbour');
+  for (const n of layout.nodes.slice(1)) assert(Math.abs(dist(layout, n) - layout.radius[n.ring]) < 1e-6);
+  assert(layout.radius[2] > layout.radius[1]);
+  // Upstream genres point into the centre, downstream genres out of it.
+  const edm = layout.edges.find(e => e.kind === 'parent');
+  assert.deepEqual([edm.source, edm.target], [id('edm'), techno.id]);
+  assert(Object.values(nb).flat().length === layout.nodes.length - 1);
+});
+
+test('the parent group is centred at the top and rings grow so labels never overlap', () => {
+  const layout = layoutRadial(model, { center: id('edm') });
+  const parent = layout.nodes.find(n => n.group === 'parent');
+  assert(Math.abs(parent.angle + Math.PI / 2) < 1e-9);
+  for (const ring of [1, 2]) {
+    const on = layout.nodes.filter(n => n.ring === ring).sort((a, b) => a.angle - b.angle);
+    for (let i = 1; i < on.length; i++) assert((on[i].angle - on[i - 1].angle) * layout.radius[ring] >= 14.9);
+  }
+});
+
+test('a genre listed in several relations appears in the first one only', () => {
+  const f = fixture(['a', 'b'], [['b', 'subgenre_of', 'a'], ['b', 'influenced_by', 'a']]);
+  const m = f.model(), nb = neighbourhood(m, f.id('b'));
+  assert.deepEqual(nb.parent, [f.id('a')]);
+  assert.deepEqual(nb.influencedBy, []);
+});
+
+test('small neighbourhoods get larger marks; busy ones and the overview stay at normal size', async () => {
+  const { emphasisFor, MAX_EMPHASIS } = await import('../radial.js');
+  assert.equal(emphasisFor(3), MAX_EMPHASIS);
+  assert.equal(emphasisFor(45), 1);
+  assert.equal(emphasisFor(114), 1);
+  assert(emphasisFor(20) > 1 && emphasisFor(20) < MAX_EMPHASIS);
+  const sparse = layoutRadial(model, { center: id('power noise') }), busy = layoutRadial(model, { center: id('jazz') });
+  assert(sparse.emphasis > 1.6);
+  assert.equal(busy.emphasis, 1);
+  assert.equal(layoutRadial(model).emphasis, 1);
+  // Larger labels still never overlap: spacing on each ring grows with the factor.
+  for (const layout of [sparse, layoutRadial(model, { center: id('shoegaze') })]) for (const ring of [1, 2]) {
+    const on = layout.nodes.filter(n => n.ring === ring).sort((a, b) => a.angle - b.angle);
+    for (let i = 1; i < on.length; i++) assert((on[i].angle - on[i - 1].angle) * layout.radius[ring] >= 14.9 * layout.emphasis);
+  }
+});
+
+test('reported bounds contain every node and stay inside the drawing', () => {
+  for (const center of ['', id('power noise'), id('jazz')]) {
+    const layout = layoutRadial(model, { center });
+    const b = layout.bounds;
+    for (const n of layout.nodes) assert(n.x >= b.x && n.x <= b.x + b.width && n.y >= b.y && n.y <= b.y + b.height);
+    assert(b.x >= -1 && b.y >= -1 && b.x + b.width <= layout.width + 1 && b.y + b.height <= layout.height + 1);
+  }
+});
+
+test('the fitted area is centred on the centre genre', () => {
+  for (const center of ['', id('nightcore'), id('power noise'), id('jazz')]) {
+    const layout = layoutRadial(model, { center }), b = layout.bounds;
+    assert(Math.abs(b.x + b.width / 2 - layout.center.x) < 1e-6 && Math.abs(b.y + b.height / 2 - layout.center.y) < 1e-6);
+  }
+});
+
+test('links run from source to target and stop short of both dots', () => {
+  const layout = layoutRadial(model, { center: id('nightcore') });
+  const ends = d => { const n = d.match(/-?[\d.]+/g).map(Number); return [{ x: n[0], y: n[1] }, { x: n.at(-2), y: n.at(-1) }]; };
+  for (const e of layout.edges) {
+    const [start, end] = ends(e.d), s = layout.byId.get(e.source), t = layout.byId.get(e.target);
+    const ds = Math.hypot(start.x - s.x, start.y - s.y), dt = Math.hypot(end.x - t.x, end.y - t.y);
+    assert(ds > 0 && ds < 40 && dt > 0 && dt < 40, `${e.kind}: starts near its source and ends near its target`);
+    assert(Math.hypot(start.x - t.x, start.y - t.y) > Math.hypot(end.x - t.x, end.y - t.y), 'drawn towards the target');
+  }
+  const parent = layout.edges.find(e => e.kind === 'parent');
+  assert.equal(parent.source, id('electronic'));
+  assert.equal(parent.target, id('nightcore'));
+});
+
+test('upstream genres sit at the top, downstream at the bottom, and rings do not line up', () => {
+  const gap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  for (const name of ['nightcore', 'power noise', 'techno', 'shoegaze']) {
+    const layout = layoutRadial(model, { center: id(name) });
+    // Busy rings wrap around, so check the direction each block is centred on.
+    for (const ring of [1, 2]) for (const [direction, target] of [['in', -Math.PI / 2], ['out', Math.PI / 2]]) {
+      const block = layout.nodes.filter(n => n.ring === ring && n.direction === direction);
+      if (!block.length || layout.nodes.filter(n => n.ring === ring).length >= 10) continue;   // busy rings wrap around
+      const mean = Math.atan2(block.reduce((s, n) => s + Math.sin(n.angle), 0), block.reduce((s, n) => s + Math.cos(n.angle), 0));
+      assert(gap(mean, target) < 0.25, `${name}: ${direction} block of ring ${ring} centred on its side`);
+    }
+    const inner = layout.nodes.filter(n => n.ring === 1), outer = layout.nodes.filter(n => n.ring === 2);
+    // At least ~5° apart: about 35 px sideways at the outer ring, enough to keep labels apart.
+    if (outer.length < 10) for (const o of outer) assert(inner.every(i => gap(o.angle, i.angle) >= 0.09), `${name}: ${o.genre.name} clear of the inner ring`);
+  }
+  const nightcore = layoutRadial(model, { center: id('nightcore') });
+  assert(Math.sin(nightcore.nodes.find(n => n.group === 'influenced').angle) > 0.9, 'genres it influenced are below it');
+});

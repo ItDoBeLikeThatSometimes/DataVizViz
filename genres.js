@@ -13,6 +13,17 @@ const NO_PARENT_COLOR = '#9ca59b';
 const GENRE_COLUMNS = ['mbid', 'name', 'disambiguation', 'aliases', 'origin_areas', 'musicbrainz_url'];
 const RELATION_COLUMNS = ['genre_mbid', 'relation', 'related_mbid'];
 
+// MusicBrainz writes genre names in lower case. For display, a name that starts with a
+// letter gets a capital first letter, and known abbreviations are written in capitals
+// ("EDM", "R&B", "UK garage", "Hi-NRG"). Names starting with a digit ("2-step") are left
+// as they are. The source name is kept as mbName.
+const ABBREVIATIONS = new Set(['edm', 'idm', 'ebm', 'aor', 'mpb', 'opm', 'uk', 'us', 'r&b', 'nrg', 'tbm', 'rkt', 'c86', 'asmr', 'eai', 'fm', 'bh', 'midi']);
+const SPECIAL = new Map([['hexd', 'HexD']]);
+export function displayName(name) {
+  const words = String(name).replace(/[\p{L}\p{N}&]+/gu, w => SPECIAL.get(w) ?? (ABBREVIATIONS.has(w) ? w.toUpperCase() : w));
+  return words.replace(/^\p{L}/u, c => c.toUpperCase());
+}
+
 /** Lower case without accents, for search ("kasékò" matches "kaseko"). */
 export const normalizeText = value => String(value ?? '').normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
@@ -68,8 +79,8 @@ export function buildGenreModel(genresText, relationsText) {
     if (!row.mbid || !row.name) throw new Error('A genre is missing its ID or name.');
     if (byId.has(row.mbid)) throw new Error(`Duplicate genre ID: ${row.mbid}`);
     byId.set(row.mbid, {
-      id: row.mbid, name: row.name, disambiguation: row.disambiguation, url: row.musicbrainz_url,
-      aliases: split(row.aliases), origins: split(row.origin_areas),
+      id: row.mbid, name: displayName(row.name), mbName: row.name, disambiguation: row.disambiguation, url: row.musicbrainz_url,
+      aliases: split(row.aliases).map(displayName), origins: split(row.origin_areas),
       subgenreOf: [], fusionOf: [], influencedBy: [], influenced: [],
     });
   }

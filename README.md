@@ -24,11 +24,44 @@ is inferred or added by hand. See [data/musicbrainz/README.md](data/musicbrainz/
 for columns, provenance and how to rebuild it, and [STATS.md](data/musicbrainz/STATS.md)
 for coverage.
 
+MusicBrainz writes genre names in lower case. The atlas displays them with a capital
+first letter and known abbreviations in capitals (EDM, R&B, UK garage, Hi-NRG); names
+that start with a digit (2-step) are left as they are. The data files are unchanged.
+
 | Relationship | Drawn as | Count |
 | --- | --- | --- |
 | subgenre of | solid arrow from parent to subgenre | 1,606 |
 | fusion of | dashed arrow from each combined genre to the fusion genre | 182 |
-| influenced by | listed in genre details (contains cycles, so not drawn) | 1,759 |
+| influenced by | bundled curve in the edge bundling view; listed in genre details (contains cycles, so the layered view cannot draw it) | 1,759 |
+
+## Views
+
+Choose a view with **View** in the toolbar. Filters, search and genre details are shared.
+
+- **Radial drill-down (default):** after Yee, Fisher, Dhamija & Hearst (2001). It starts
+  with a ring of the 114 top-level genres (or of search matches). Click a genre to move it
+  to the centre, and the view stays centred on it. The inner ring holds its parents and
+  fusion components, then its subgenres and the fusion genres it is part of; the outer
+  ring holds the genres it was influenced by and influenced. Upstream genres are centred
+  at the top and downstream genres at the bottom, so reading top to bottom follows the
+  arrows. Every link has an arrowhead (parent → subgenre, component → fusion genre,
+  influencer → influenced): solid for subgenre, dashed for fusion, dotted for influence;
+  orange arrows point into the centre genre, teal arrows out of it. Hover a link for the
+  relation. **+N** marks genres with further branches, and sparse neighbourhoods are drawn
+  with larger dots and labels. Genres that stay on screen glide to their new place; the
+  trail above the chart (All genres › electronic › edm › techno) leads back. Only the
+  neighbourhood is drawn (10–90 genres), so this view stays fast and every label is readable.
+- **Layered (Sugiyama):** a layered drawing of subgenre and fusion links, top → bottom or
+  left → right. Best for tracing one genre's ancestry.
+- **Edge bundling (radial):** hierarchical edge bundling (Holten 2006). Every shown genre
+  sits on a circle in subgenre-tree order, so each top-level genre's branch forms one arc
+  (coloured band). Influences, fusions and extra subgenre parents are drawn as curves routed
+  through the subgenre tree via the two genres' lowest common ancestor, so links between
+  the same branches bundle together. **Bundling** sets the strength (0 = straight lines).
+  **Influences** toggles influence curves; when on, genres matching the filters also bring
+  the genres they influenced or were influenced by. Highlighting a genre colours its links
+  by direction: orange into it (what it draws from), teal out of it (what it led to). The
+  view opens zoomed to fit the whole circle.
 
 ## Using the atlas
 
@@ -59,7 +92,11 @@ for coverage.
 | `graph.js` | Filters: which genres and links are shown (main genres, search, branch focus, shared-only, implied links) and the unconnected list. |
 | `sugiyama.js` | Layered layout: longest-path layers with shared routing points, barycenter crossing reduction, and coordinate placement that moves each layer towards all its neighbours (order-preserving isotonic regression). |
 | `sugiyama-view.js` | Draws a Sugiyama layout as SVG and highlights a genre's ancestors and descendants. |
-| `app.js` | Page state, controls, genre details, pan/zoom, tooltip and SVG export. Talks to the view only through `layout`, `draw` and `highlight`, so another view can replace it. |
+| `radial.js` | Radial drill-down layout: overview / search ring, or a centre genre's neighbourhood on two rings, grouped by relation. |
+| `radial-view.js` | Draws the drill-down with animated re-centring, and colours links by direction. |
+| `bundling.js` | Radial hierarchical edge bundling layout: circle slots in subgenre-tree order, control points through the lowest common ancestor, bundling strength, B-spline paths. |
+| `bundling-view.js` | Draws the bundling layout (family bands, bundled curves, rotated labels) and highlights incoming and outgoing links. |
+| `app.js` | Page state, controls, genre details, pan/zoom, tooltip and SVG export. Talks to the active view only through `layout`, `draw` and `highlight` (plus its title, legend and note). |
 | `server.mjs` | Minimal static file server. |
 | `scripts/` | Fetch the MusicBrainz dump and build `data/musicbrainz`. |
 

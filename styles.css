@@ -136,3 +136,28 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 
 .footer-links { display:flex; gap:18px; }
 .loading-help { font:14px Arial,sans-serif; line-height:1.8; max-width:400px; text-align:center; }
+
+/* Edge bundling legend and marks */
+.bundle-key { display:inline-block; width:18px; height:3px; border-radius:2px; vertical-align:middle; margin-right:6px; }
+.bundle-influence { background:linear-gradient(90deg,#edaa73,#73d0c3,#d8b4f8); opacity:.7; }
+.bundle-fusion { background:#e1e8cc; }
+.bundle-node .graph-label { paint-order:stroke; stroke:#111613; stroke-width:3px; }
+#bundle-strength { width:90px; vertical-align:middle; accent-color:var(--gold); }
+#bundle-strength-value { font-variant-numeric:tabular-nums; }
+
+/* Radial drill-down */
+.breadcrumb { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:4px 0 12px; font-size:13px; color:#8f9a86; }
+.breadcrumb button { background:none; border:0; padding:2px 0; color:var(--gold); font:inherit; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+.breadcrumb [aria-current] { color:#e5e4d4; font-weight:700; }
+.radial-node { transition: transform .65s cubic-bezier(.2,.75,.2,1), opacity .45s ease; }
+.radial-node .graph-label { paint-order:stroke; stroke:#111613; stroke-width:3px; }
+.radial-center-label { font-weight:700; }
+.radial-more { fill:#8f9a86; font-weight:400; }
+.radial-ring { fill:none; stroke:#2a3328; stroke-dasharray:2 5; }
+.radial-edge { animation: radial-fade .5s .25s both; transition: opacity .2s; }
+.radial-hint { color:#8f9a86; }
+@keyframes radial-fade { from { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .radial-node, .radial-edge { transition:none; animation:none; } }
+.line-key { display:inline-block; width:22px; border-top:2px solid #c9cdb9; vertical-align:middle; margin-right:6px; }
+.line-dashed { border-top-style:dashed; }
+.line-dotted { border-top-style:dotted; }

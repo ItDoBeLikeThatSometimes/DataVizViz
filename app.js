@@ -1,14 +1,17 @@
 import { loadGenreModel, LINK_LABEL, DATA_FILES, NO_PARENT_FAMILY } from './genres.js';
 import { selectGraph, selectUnconnected } from './graph.js';
 import { sugiyamaView, svgElement } from './sugiyama-view.js';
+import { bundlingView } from './bundling-view.js';
+import { radialView } from './radial-view.js';
 
 const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const chart = $('chart'), container = $('chart-container');
 
-const view = sugiyamaView;
+const VIEWS = { radial: radialView, sugiyama: sugiyamaView, bundling: bundlingView };
+let view = radialView;
 let model, graph, layout, world, unconnected = [];
-const defaults = () => ({ families: new Set(model.families.map(f => f.id)), query: '', focusId: '', selectedId: '', sharedOnly: true, direction: 'down', hideImplied: false });
+const defaults = () => ({ families: new Set(model.families.map(f => f.id)), query: '', focusId: '', selectedId: '', sharedOnly: true, direction: 'down', hideImplied: false, view: 'radial', beta: 0.85, influences: true });
 let state;
 let scale = 1, viewOffset = { x: 16, y: 16 }, hoveredId = '', renderPending = false, searchTimer;
 
@@ -30,12 +33,19 @@ function initializeControls() {
   $('clear-families').addEventListener('click', () => { state.families.clear(); state.focusId = ''; render(); });
   $('search').addEventListener('input', event => {
     state.query = event.target.value;
-    if (state.query.trim()) state.sharedOnly = false;
+    if (state.query.trim()) { state.sharedOnly = false; if (view.centerOnSelect) state.selectedId = ''; }
     clearTimeout(searchTimer); searchTimer = setTimeout(render, 160);
   });
   $('clear-search').addEventListener('click', () => { clearTimeout(searchTimer); state.query = ''; state.focusId = ''; if (!state.families.size) state.families = defaults().families; render(); });
   $('clear-focus').addEventListener('click', () => { state.focusId = ''; render(); });
-  $('reset').addEventListener('click', () => { clearTimeout(searchTimer); state = defaults(); render(); });
+  $('reset').addEventListener('click', () => { clearTimeout(searchTimer); state = { ...defaults(), view: state.view }; render(); });
+  $('view-select').addEventListener('change', event => { state.view = event.target.value; render(); });
+  $('show-influences').addEventListener('change', event => { state.influences = event.target.checked; render(); });
+  let betaTimer;
+  $('bundle-strength').addEventListener('input', event => {
+    state.beta = Number(event.target.value); $('bundle-strength-value').textContent = state.beta.toFixed(2);
+    clearTimeout(betaTimer); betaTimer = setTimeout(render, 80);
+  });
   $('record-select').addEventListener('change', event => selectGenre(event.target.value, true));
   $('shared-only').addEventListener('change', event => { state.sharedOnly = event.target.checked; render(); });
   $('hide-implied').addEventListener('change', event => { state.hideImplied = event.target.checked; render(); });
@@ -54,6 +64,9 @@ function initializeControls() {
 function syncControls() {
   $('search').value = state.query;
   $('shared-only').checked = state.sharedOnly; $('hide-implied').checked = state.hideImplied; $('layer-direction').value = state.direction;
+  $('view-select').value = state.view; $('show-influences').checked = state.influences;
+  $('bundle-strength').value = state.beta; $('bundle-strength-value').textContent = state.beta.toFixed(2);
+  for (const element of document.querySelectorAll('[data-view]')) element.hidden = !element.dataset.view.split(' ').includes(state.view);
   for (const button of $('family-filters').children) button.setAttribute('aria-pressed', String(state.families.has(button.dataset.family)));
   $('family-selection-count').textContent = `${state.families.size} of ${model.families.length} selected`;
   $('select-all-families').disabled = state.families.size === model.families.length && !state.focusId;
@@ -66,24 +79,28 @@ function syncControls() {
 
 function render() {
   syncControls();
-  const filters = { families: [...state.families], query: state.query, focusId: state.focusId, sharedOnly: state.sharedOnly, hideImplied: state.hideImplied };
+  const filters = { families: [...state.families], query: state.query, focusId: state.focusId, sharedOnly: state.sharedOnly, hideImplied: state.hideImplied, influenceNeighbours: state.view === 'bundling' && state.influences };
   graph = selectGraph(model, filters);
-  layout = view.layout(graph, { direction: state.direction });
+  view = VIEWS[state.view];
+  layout = view.layout(graph, { direction: state.direction, model, beta: state.beta, influences: state.influences, center: state.selectedId, families: [...state.families], query: state.query });
   unconnected = selectUnconnected(model, filters);
   if (!isSelectable(state.selectedId)) state.selectedId = '';
   hoveredId = ''; $('tooltip').hidden = true;
 
   $('loading-state').hidden = true;
-  $('empty-state').hidden = graph.nodes.length > 0;
-  $('empty-hint').textContent = !graph.nodes.length && unconnected.length
+  const shown = view.listed ? view.listed(layout).length : graph.nodes.length;
+  $('empty-state').hidden = shown > 0;
+  $('empty-hint').textContent = !shown && unconnected.length && !view.centerOnSelect
     ? `Only unconnected genres match (${unconnected.length}). They are listed below the chart.`
     : 'Try another genre name or turn on a main genre.';
-  $('export').disabled = !graph.nodes.length;
+  $('export').disabled = !shown;
   const context = graph.contextIds.size;
-  $('graph-count').textContent = `${graph.edges.length} links · ${graph.nodes.length} genres${context ? ` · ${context} parent context` : ''}${graph.hiddenImpliedCount ? ` · ${graph.hiddenImpliedCount} implied links hidden` : ''}`;
-  $('data-note-text').innerHTML = `Solid arrows: <strong>subgenre of</strong>. Dashed arrows run from the genres a <strong>fusion</strong> genre combines. Influences are listed in genre details.${state.hideImplied ? ' Links already implied by a longer path are hidden; details still list them.' : ''} Crossings: ${layout.beforeCrossings ?? 0} → ${layout.afterCrossings ?? 0}.`;
+  const links = view.linkCount ? view.linkCount(layout) : `${graph.edges.length} links`;
+  $('graph-count').textContent = view.countText ? view.countText(layout) : `${links} · ${graph.nodes.length} genres${context ? ` · ${context} parent context` : ''}${graph.hiddenImpliedCount && !view.linkCount ? ` · ${graph.hiddenImpliedCount} implied links hidden` : ''}`;
+  $('data-note-text').innerHTML = view.note(graph, layout, state);
+  $('connection-legend').innerHTML = view.legend; $('chart-title').textContent = view.title;
 
-  drawChart(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); resetView();
+  drawChart(); updateBreadcrumb(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); resetView();
 }
 
 function drawChart() {
@@ -92,35 +109,44 @@ function drawChart() {
   const defs = svgElement('defs');
   world = svgElement('g', { id: 'graph-world' });
   chart.append(defs, world);
-  view.draw({ defs, world, layout, graph, model });
+  view.draw({ defs, world, layout, graph, model, state });
 }
 
 // ---------------------------------------------------------------- view transform
 
 function applyTransform() {
   if (!world) return;
-  viewOffset = { x: Math.max(16, (container.clientWidth - layout.width * scale) / 2), y: Math.max(16, (container.clientHeight - layout.height * scale) / 2) };
+  // Views may report the bounds of what they actually draw; otherwise use the full layout.
+  const box = bounds();
+  viewOffset = { x: Math.max(16, (container.clientWidth - box.width * scale) / 2) - box.x * scale, y: Math.max(16, (container.clientHeight - box.height * scale) / 2) - box.y * scale };
   world.setAttribute('transform', `translate(${viewOffset.x},${viewOffset.y}) scale(${scale})`);
-  chart.style.width = `${Math.max(container.clientWidth - 2, layout.width * scale + 32)}px`;
-  chart.style.height = `${Math.max(container.clientHeight - 2, layout.height * scale + 32)}px`;
+  chart.style.width = `${Math.max(container.clientWidth - 2, box.width * scale + 32)}px`;
+  chart.style.height = `${Math.max(container.clientHeight - 2, box.height * scale + 32)}px`;
   $('zoom-value').textContent = `${Math.round(scale * 100)}%`;
   view.highlight(world, layout, hoveredId || state.selectedId);
 }
-function resetView() { scale = 1; applyTransform(); container.scrollTop = 0; container.scrollLeft = 0; }
+const bounds = () => layout.bounds ?? { x: 0, y: 0, width: layout.width, height: layout.height };
+function resetView() {
+  const box = bounds();
+  scale = view.fit ? clampScale(Math.min(view.maxFit ?? 1, (container.clientWidth - 32) / box.width, (container.clientHeight - 32) / box.height)) : 1;
+  applyTransform(); container.scrollTop = 0; container.scrollLeft = 0;
+}
+const clampScale = value => Math.max(view.minScale ?? .85, Math.min(2.5, value));
 function zoomAt(factor, x = container.clientWidth / 2, y = container.clientHeight / 2) {
   if (!layout) return;
   const worldX = (container.scrollLeft + x - viewOffset.x) / scale, worldY = (container.scrollTop + y - viewOffset.y) / scale;
-  scale = Math.max(.85, Math.min(2.5, scale * factor)); applyTransform();
+  scale = clampScale(scale * factor); applyTransform();
   container.scrollLeft = worldX * scale + viewOffset.x - x;
   container.scrollTop = worldY * scale + viewOffset.y - y;
 }
 
 // ---------------------------------------------------------------- selection and details
 
-function isSelectable(id) { return !!id && (layout.byId.has(id) || unconnected.some(g => g.id === id)); }
+function isSelectable(id) { return !!id && (view.centerOnSelect ? model.byId.has(id) : layout.byId.has(id) || unconnected.some(g => g.id === id)); }
 
 function selectGenre(id, center = false) {
   state.selectedId = isSelectable(id) ? id : '';
+  if (view.centerOnSelect) { if (state.selectedId) { state.query = ''; } render(); return; }
   $('record-select').value = layout.byId.has(state.selectedId) ? state.selectedId : '';
   updateDetails(); updateUnconnectedList(); view.highlight(world, layout, state.selectedId);
   if (center && layout.byId.has(state.selectedId)) {
@@ -129,18 +155,19 @@ function selectGenre(id, center = false) {
     container.scrollTop = node.y * scale + viewOffset.y - container.clientHeight / 2;
   }
 }
-function openBranch(id) { state.focusId = id; state.selectedId = id; state.query = ''; state.sharedOnly = false; render(); }
+function openBranch(id) { if (view.centerOnSelect) return selectGenre(id); state.focusId = id; state.selectedId = id; state.query = ''; state.sharedOnly = false; render(); }
 
 function updateRecordOptions() {
   const select = $('record-select'); select.replaceChildren(new Option('Choose a genre…', ''));
+  const listed = view.listed ? view.listed(layout) : graph.nodes;
   for (const family of model.families) {
-    const nodes = graph.nodes.filter(g => g.family === family.id).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
+    const nodes = listed.filter(g => g.family === family.id).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
     if (!nodes.length) continue;
     const group = document.createElement('optgroup'); group.label = family.name;
     for (const g of nodes) group.append(new Option(g.name, g.id));
     select.append(group);
   }
-  select.value = layout.byId.has(state.selectedId) ? state.selectedId : ''; select.disabled = !graph.nodes.length;
+  select.value = layout.byId.has(state.selectedId) ? state.selectedId : ''; select.disabled = !listed.length;
 }
 
 function updateUnconnectedList() {
@@ -154,6 +181,18 @@ function updateUnconnectedList() {
     button.addEventListener('click', () => { selectGenre(g.id); $('record-details').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
     return button;
   }));
+}
+
+// Trail from "All genres" down the first subgenre path to the selected genre.
+function updateBreadcrumb() {
+  const nav = $('breadcrumb');
+  nav.hidden = !view.centerOnSelect;
+  if (nav.hidden) return;
+  const chain = [];
+  for (let g = model.byId.get(state.selectedId); g; g = model.byId.get(g.subgenreOf[0])) chain.unshift(g);
+  const crumb = (label, id, current) => current ? `<span aria-current="page">${escapeHtml(label)}</span>` : `<button data-id="${escapeHtml(id)}">${escapeHtml(label)}</button>`;
+  nav.innerHTML = [crumb(state.query.trim() ? `Search: “${state.query.trim()}”` : 'All genres', '', !chain.length), ...chain.map((g, i) => crumb(g.name, g.id, i === chain.length - 1))].join('<span aria-hidden="true">›</span>');
+  for (const button of nav.querySelectorAll('button')) button.addEventListener('click', () => selectGenre(button.dataset.id));
 }
 
 function genreKind(g) {
@@ -282,7 +321,6 @@ async function start() {
     $('link-stat').textContent = model.links.length.toLocaleString();
     $('origin-stat').textContent = new Set(model.genres.flatMap(g => g.origins)).size.toLocaleString();
     $('dataset-status').textContent = `${model.genres.length.toLocaleString()} genres (${drawn.toLocaleString()} connected) · ${model.links.length.toLocaleString()} subgenre and fusion links · ${model.families.filter(f => f.id !== NO_PARENT_FAMILY).length} top-level genres with subgenres`;
-    $('chart-title').textContent = view.title;
     $('download-genres').href = DATA_FILES.genres; $('download-relations').href = DATA_FILES.relations;
     initializeControls();
     render();
