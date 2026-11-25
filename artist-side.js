@@ -7,6 +7,7 @@ import { svgElement } from './sugiyama-view.js';
 import { drawVinyl } from './radial-view.js';
 import { emphasisFor, LABEL_SIZE } from './radial.js';
 import { NO_PARENT_FAMILY } from './genres.js';
+import { fingerprintGenres } from './artist.js';
 
 const R_IN = 150, R_OUT = 370;          // radius of the most-voted and the least-voted genres
 const CHAR_WIDTH = 0.52;
@@ -18,9 +19,10 @@ const LABEL = '#d9d4c4';
  * the model (newer than the snapshot) are left out.
  */
 export function layoutArtist(model, artist) {
-  const genres = artist.genres.filter(g => model.byId.has(g.id)).map(g => ({ ...g, genre: model.byId.get(g.id) }));
+  const { shown, hidden } = fingerprintGenres(artist, id => model.byId.has(id));   // single-vote genres left out
+  const genres = shown.map(g => ({ ...g, genre: model.byId.get(g.id) }));
   const k = Math.min(1.6, emphasisFor(genres.length * 2));
-  const max = Math.max(1, ...genres.map(g => g.count));
+  const max = Math.max(1, ...genres.map(g => g.count)), min = Math.min(max, ...genres.map(g => g.count));
 
   // Families, heaviest first; a slice's angle mixes its share of votes and of genres.
   const byFamily = new Map();
@@ -40,7 +42,7 @@ export function layoutArtist(model, artist) {
     const pad = Math.min(0.12, span * 0.15), step = (span - 2 * pad) / Math.max(1, f.genres.length);
     f.genres.forEach((g, i) => {
       const a = families.length === 1 && f.genres.length > 1 ? start + (i + 0.5) * span / f.genres.length : start + pad + (i + 0.5) * step;
-      const r = R_IN + (1 - (g.count - 1) / Math.max(1, max - 1)) * (R_OUT - R_IN);
+      const r = R_IN + (1 - (g.count - min) / Math.max(1, max - min)) * (R_OUT - R_IN);
       nodes.push({ id: g.id, genre: g.genre, count: g.count, family: f.id, color: f.color, angle: a, r, dx: r * Math.cos(a), dy: r * Math.sin(a), size: (3.5 + 6.5 * Math.sqrt(g.count / max)) * k });
     });
     angle = end;
@@ -53,7 +55,7 @@ export function layoutArtist(model, artist) {
   for (const n of nodes) { n.x = cx + n.dx; n.y = cy + n.dy; }
   const half = reach + 16;
   return {
-    mode: 'artist', artist, center: { x: cx, y: cy }, nodes, byId: new Map(nodes.map(n => [n.id, n])), slices, max, emphasis: k,
+    mode: 'artist', artist, center: { x: cx, y: cy }, nodes, byId: new Map(nodes.map(n => [n.id, n])), slices, max, min, hidden, emphasis: k,
     radius: { 1: R_OUT + 10 }, rIn: R_IN, rOut: R_OUT,
     bounds: { x: cx - half, y: cy - half, width: 2 * half, height: 2 * half }, width: 2 * outer, height: 2 * outer,
     vinyl: { color: LABEL, labelR: R_IN * 0.62, hole: true, print: `BRANCH ✦ SIDE B ✦ ${artist.name.toUpperCase()} ✦ MUSICBRAINZ GENRES ✦ ` },
@@ -75,7 +77,7 @@ export const artistView = {
   listed: layout => layout.nodes.map(n => n.genre),
   countText: layout => `${layout.artist.name} · ${layout.nodes.length} ${layout.nodes.length === 1 ? 'genre' : 'genres'} in ${layout.slices.length} ${layout.slices.length === 1 ? 'family' : 'families'}`,
   note: (graph, layout) => layout.nodes.length
-    ? `The genres MusicBrainz users have tagged ${layout.artist.name} with, grouped by top-level genre. The closer a genre sits to the label, the more votes it has (most: ${layout.max}). Click a genre to go to it on side A.`
+    ? `The genres MusicBrainz users have tagged ${layout.artist.name} with, grouped by top-level genre. The closer a genre sits to the label, the more votes it has (most: ${layout.max}).${layout.hidden ? ` ${layout.hidden} genres with a single vote are left out.` : ''} Click a genre to go to it on side A.`
     : `MusicBrainz has no genre votes for ${layout.artist.name} yet. Anyone with a MusicBrainz account can add them on the artist's page.`,
 
   draw({ defs, world, layout, model }) {
@@ -92,7 +94,8 @@ export const artistView = {
       }
     }
     // Vote scale: rings for the most and the fewest votes.
-    for (const [r, text] of [[layout.rIn, `${layout.max} votes`], [layout.rOut, '1 vote']]) {
+    const votes = n => `${n} ${n === 1 ? 'vote' : 'votes'}`;
+    for (const [r, text] of layout.max === layout.min ? [[layout.rIn, votes(layout.max)]] : [[layout.rIn, votes(layout.max)], [layout.rOut, votes(layout.min)]]) {
       guides.append(svgElement('circle', { cx, cy, r, class: 'artist-scale' }));
       guides.append(svgElement('text', { x: cx + 6, y: cy - r - 5, class: 'artist-scale-label', 'font-size': 9.5 * k }, text));
     }

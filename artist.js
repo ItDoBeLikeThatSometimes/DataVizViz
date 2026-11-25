@@ -79,3 +79,15 @@ export async function loadArtistSummary(wikidata, { signal } = {}) {
     return null;
   }
 }
+
+/**
+ * The genres side B shows: those in the genre dataset, without single-vote genres (one
+ * user's tag is too weak a signal). If every genre has a single vote, all are kept so the
+ * record is not empty. Returns { shown, hidden } where hidden counts the dropped genres.
+ */
+export function fingerprintGenres(artist, known) {
+  const inData = artist.genres.filter(g => known(g.id));
+  const strong = inData.filter(g => g.count >= 2);
+  const shown = strong.length ? strong : inData;
+  return { shown, hidden: inData.length - shown.length };
+}

@@ -3,6 +3,8 @@
 // Data: data/genre_info/genre_info.json (built by scripts/build_genre_info.py) plus the
 // MusicBrainz genre model. The Spotify player is only loaded when the user asks for it.
 
+import { fingerprintGenres } from './artist.js';
+
 export const GENRE_INFO_FILE = 'data/genre_info/genre_info.json';
 const LIST_LIMIT = 10;   // genre names shown per relation before "+N more"
 
@@ -122,7 +124,7 @@ function bindPlayers(el) {
 export function renderArtistPanel(el, artist, summary, { model, onTravel }) {
   const life = artist.begin ? `${artist.begin.slice(0, 4)}–${artist.ended ? (artist.end || '?').slice(0, 4) : ''}` : '';
   const facts = [['Type', artist.type], ['Area', artist.area], [artist.type === 'Person' ? 'Born' : 'Active', artist.type === 'Person' ? artist.begin : life]].filter(([, v]) => v);
-  const known = artist.genres.filter(g => model.byId.has(g.id));
+  const { shown: known, hidden } = fingerprintGenres(artist, id => model.byId.has(id));
   el.innerHTML = `
     <div class="gp-scroll">
       <header class="gp-head">
@@ -135,7 +137,7 @@ export function renderArtistPanel(el, artist, summary, { model, onTravel }) {
       ${facts.length ? `<dl class="gp-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : ''}
       <section><h3>Genres on MusicBrainz</h3>
         ${known.length ? `<div class="gp-artist-genres">${known.map(g => `<button class="gp-genre" data-id="${escapeHtml(g.id)}" style="--dot:${model.colorOf(model.byId.get(g.id))}"><i></i>${escapeHtml(model.byId.get(g.id).name)} <span>${g.count}</span></button>`).join('')}</div>
-        <p class="gp-credit">Numbers are votes by MusicBrainz users. Click a genre to flip to side A and travel there.</p>`
+        <p class="gp-credit">Numbers are votes by MusicBrainz users${hidden ? `; ${hidden} ${hidden === 1 ? 'genre' : 'genres'} with a single vote not shown` : ''}. Click a genre to flip to side A and travel there.</p>`
         : `<p class="gp-note">No genres tagged yet. <a href="${escapeHtml(artist.url)}" target="_blank" rel="noopener">Add them on MusicBrainz ↗</a></p>`}
       </section>
       ${artist.spotify ? `<section class="gp-listen"><h3>Listen</h3><ul><li><button class="gp-play" data-spotify="${escapeHtml(artist.spotify)}" aria-label="Play ${escapeHtml(artist.name)} on Spotify">▶</button><span>${escapeHtml(artist.name)} on Spotify</span></li></ul>
