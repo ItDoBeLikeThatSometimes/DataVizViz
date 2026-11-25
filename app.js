@@ -217,6 +217,31 @@ function moveCamera(from, to, ms, easing) {
   world.style.transformOrigin = '0 0';
   return world.animate([{ transform: css(from) }, { transform: css(to) }], { duration: ms, easing, fill: 'forwards' });
 }
+// Zoom out on the GPU. The world keeps its fitted transform attribute; instead the whole
+// <svg> element is moved with a CSS transform on its own compositor layer (will-change),
+// set every frame from requestAnimationFrame. The browser draws the chart once at 1× and
+// only scales that image while the camera moves, so nothing is re-rendered per frame
+// (the image is slightly soft while enlarged and sharp again when it lands at 1×).
+// Scale changes geometrically and the screen-centre point moves linearly, which keeps the
+// zoom speed even. `alive()` stops the move when the walk is cancelled.
+function gpuZoomOut(fromScale, fromX, fromY, ms, alive) {
+  const end = fitted(), c = layout.center, start = performance.now();
+  const ease = t => 1 - Math.pow(1 - t, 3);   // ease-out, like EASE.out
+  chart.style.transformOrigin = '0 0'; chart.style.willChange = 'transform';
+  container.classList.add('camera-moving');
+  const release = () => { chart.style.transform = ''; chart.style.willChange = ''; container.classList.remove('camera-moving'); };
+  return new Promise(resolve => {
+    const frame = now => {
+      const t = Math.min(1, (now - start) / ms), e = ease(t);
+      if (!alive() || t >= 1) { release(); return resolve(); }
+      const cam = camera(fromScale * Math.pow(end.s / fromScale, e), fromX + (c.x - fromX) * e, fromY + (c.y - fromY) * e);
+      const r = cam.s / end.s;   // relative to the fitted world transform
+      chart.style.transform = `translate(${cam.x - r * end.x}px, ${cam.y - r * end.y}px) scale(${r})`;
+      requestAnimationFrame(frame);
+    };
+    frame(start);
+  });
+}
 const dotRadius = id => Number(world.querySelector(`.radial-node[data-id="${CSS.escape(id)}"] .node-dot`)?.getAttribute('r') || 0);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Fade every node and link that `keep` rejects.
@@ -269,13 +294,8 @@ async function walkTo(id) {
     if (walk !== w) return;
     draw(nextId, { keep: here, mode: 'appear' });
     const old = here && layout.byId.get(here), r = here ? dotRadius(here) : 0;
-    const start = old && r ? camera(centreScreen / r, old.x, old.y) : camera(scale * 1.8, layout.center.x, layout.center.y);
-    // Labels stay hidden while the scale changes (re-rendering every label's text at a new
-    // size each frame is what made this stutter) and fade in as the camera settles.
-    world.classList.add('labels-hidden');
-    const zoom = moveCamera(start, fitted(), WALK.zoomOut, EASE.out), shown = world;
-    setTimeout(() => shown.classList.remove('labels-hidden'), WALK.zoomOut * 0.6);
-    await done(zoom); zoom.cancel(); shown.classList.remove('labels-hidden');
+    if (old && r) await gpuZoomOut(centreScreen / r, old.x, old.y, WALK.zoomOut, () => walk === w);
+    else await gpuZoomOut(scale * 1.8, layout.center.x, layout.center.y, WALK.zoomOut, () => walk === w);
   };
 
   for (const [i, nextId] of steps.entries()) {
