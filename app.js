@@ -341,6 +341,7 @@ function panelRect() {   // in container coordinates
 function closePanel() {
   panel.open = false; panel.animating = false;
   $('callout').replaceChildren(); $('genre-panel').hidden = true;
+  world?.querySelector('.callout-link')?.remove();
 }
 // Pan from the centred view to the left area, then draw the line and the outline.
 async function openPanel() {
@@ -365,12 +366,18 @@ function drawCallout(animated) {
   const cx = viewOffset.x + layout.center.x * scale - container.scrollLeft, cy = viewOffset.y + layout.center.y * scale - container.scrollTop;
   const rise = Math.max(0, Math.min(r.x0 - cx - 40, cy - r.y0 - 40, container.clientHeight * 0.16));
   const joinY = cy - rise, mid = (r.y0 + r.y1) / 2;
-  const paths = [
-    `M${cx},${cy} L${cx + rise},${joinY} L${r.x0},${joinY}`,                  // from the genre to the window
+  // The line from the genre lives inside the drawing, above the record but below the
+  // links' dots and labels, so it never covers a genre; it is converted to world units.
+  // The window outline stays in the overlay on top.
+  const toWorld = (x, y) => `${(x + container.scrollLeft - viewOffset.x) / scale},${(y + container.scrollTop - viewOffset.y) / scale}`;
+  world.querySelector('.callout-link')?.remove();
+  const link = svgElement('path', { class: 'callout-link', d: `M${toWorld(cx, cy)} L${toWorld(cx + rise, joinY)} L${toWorld(r.x0, joinY)}`, 'stroke-width': 2 / scale });
+  world.insertBefore(link, world.querySelector('.nodes'));
+  const paths = [link, ...[
     `M${r.x0},${joinY} V${r.y0} H${r.x1} V${mid}`,                             // up, across the top, half down
     `M${r.x0},${joinY} V${r.y1} H${r.x1} V${mid}`,                             // down, across the bottom, half up
-  ].map(d => svgElement('path', { d }));
-  svg.replaceChildren(...paths);
+  ].map(d => svgElement('path', { d }))];
+  svg.replaceChildren(paths[1], paths[2]);
   if (!animated) return Promise.resolve();
   const draw = (path, ms, easing, delay = 0) => {
     const length = path.getTotalLength();

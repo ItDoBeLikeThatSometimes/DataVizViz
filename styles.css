@@ -158,6 +158,7 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
    drawn from the centre genre opens a window on the right (contents to come). */
 .callout { position:absolute; pointer-events:none; overflow:visible; }
 .callout path { fill:none; stroke:#e5dfcd; stroke-width:2; stroke-linecap:butt; stroke-linejoin:miter; }
+.callout-link { fill:none; stroke:#e5dfcd; stroke-linecap:butt; stroke-linejoin:miter; pointer-events:none; }
 .genre-panel { position:absolute; box-sizing:border-box; padding:22px 24px; color:var(--paper); }
 .chart-container.camera-moving { overflow:hidden; }   /* the scaled chart must not add scrollbars */
 .chart-container.camera-moving svg { outline:none; }   /* a scaled focus outline would cross the chart */
