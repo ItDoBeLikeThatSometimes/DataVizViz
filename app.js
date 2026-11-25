@@ -3,7 +3,7 @@ import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
 import { sugiyamaView, svgElement } from './sugiyama-view.js';
 import { bundlingView } from './bundling-view.js';
 import { radialView, setSpinning } from './radial-view.js';
-import { loadGenreInfo, panelContent, renderGenrePanel, renderArtistPanel } from './genre-panel.js';
+import { loadGenreInfo, loadGenreTracks, panelContent, renderGenrePanel, renderArtistPanel } from './genre-panel.js';
 import { artistView } from './artist-side.js';
 import { searchArtists, loadArtist, loadArtistSummary, BusyError } from './artist.js';
 import { navigationPath, isUpstream, layoutRadial, CENTER_DOT } from './radial.js';
@@ -383,6 +383,7 @@ async function walkTo(id) {
 const PANEL = { pan: 750, line: 420, outline: 650, left: 0.55, margin: 28 };
 const panel = { open: false, animating: false };
 let genreInfo = null;   // data/genre_info/genre_info.json, or null until loaded / if missing
+let genreTracks = null; // data/genre_info/genre_tracks.json: a genre-tagged album per genre
 const panelWanted = () => (view?.centerOnSelect && layout?.mode === 'focus' || layout?.mode === 'artist') && !walk && !flipping;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The part of the chart the drawing is fitted into: all of it, or left of the window.
@@ -419,10 +420,10 @@ async function openPanel() {
 function fillPanel(animated, arrival = animated) {
   const el = $('genre-panel'), id = state.selectedId;
   if (!panel.open) return;
-  const key = state.artist ? `artist:${state.artist.id}:${artistSummary ? 1 : 0}` : `genre:${id}:${genreInfo ? 1 : 0}`;
+  const key = state.artist ? `artist:${state.artist.id}:${artistSummary ? 1 : 0}` : `genre:${id}:${genreInfo ? 1 : 0}${genreTracks ? 1 : 0}`;
   if (!arrival && el.dataset.shown === key) return;
   if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo, autoplay: arrival });
-  else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id), { onTravel: travelTo, autoplay: arrival });
+  else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id, genreTracks), { onTravel: travelTo, autoplay: arrival });
   else return;
   el.dataset.shown = key;
   if (animated && !reducedMotion()) el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: 'ease-out' });
@@ -788,6 +789,7 @@ async function start() {
     render();
     // Genre window contents load in the background; the window fills once they arrive.
     loadGenreInfo().then(info => { genreInfo = info; if (panel.open && !panel.animating) fillPanel(false); });
+    loadGenreTracks().then(tracks => { genreTracks = tracks; if (panel.open && !panel.animating) fillPanel(false); });
   } catch (error) {
     $('loading-state').replaceChildren();
     const title = document.createElement('p'); title.textContent = 'The genre data could not be loaded.';

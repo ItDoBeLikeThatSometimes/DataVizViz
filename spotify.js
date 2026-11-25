@@ -20,10 +20,10 @@ function loadApi() {
 }
 
 // The plain embed, used if the API cannot be loaded (it plays when the user presses play).
-const plainEmbed = id => `<iframe title="Spotify player" src="https://open.spotify.com/embed/artist/${encodeURIComponent(id)}?theme=0" width="100%" height="80" frameborder="0" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>`;
+const plainEmbed = (kind, id) => `<iframe title="Spotify player" src="https://open.spotify.com/embed/${kind}/${encodeURIComponent(id)}?theme=0" width="100%" height="80" frameborder="0" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>`;
 
-/** Show Spotify's player for an artist in `box`, and start playing when it is ready. */
-export async function playArtist(box, spotifyId) {
+/** Show Spotify's player in `box` and start playing when it is ready. kind: 'artist' | 'album'. */
+export async function playSpotify(box, kind, spotifyId) {
   box.hidden = false;
   const token = box.dataset.token = String(Number(box.dataset.token || 0) + 1);
   box._controller?.destroy?.(); box._controller = null;
@@ -33,12 +33,12 @@ export async function playArtist(box, spotifyId) {
     const api = await loadApi();
     if (box.dataset.token !== token || !box.isConnected) return;   // replaced or closed meanwhile
     // height 80: Spotify's compact player
-    api.createController(target, { uri: `spotify:artist:${spotifyId}`, width: '100%', height: 80 }, controller => {
+    api.createController(target, { uri: `spotify:${kind}:${spotifyId}`, width: '100%', height: 80 }, controller => {
       box._controller = controller;
       controller.addListener('ready', () => { if (box.dataset.token === token) controller.play(); });
     });
   } catch {
-    if (box.dataset.token === token) box.innerHTML = plainEmbed(spotifyId);
+    if (box.dataset.token === token) box.innerHTML = plainEmbed(kind, spotifyId);
   }
 }
 

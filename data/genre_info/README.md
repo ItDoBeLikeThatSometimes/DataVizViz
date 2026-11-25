@@ -21,6 +21,17 @@ Wikidata records on each genre item (property P8052).
 | `image` `{ file, thumb, page, author, license, licenseUrl }`: Wikidata image (P18) | Wikimedia Commons | per image, credited in the window |
 | `artists` `[{ name, wikidata, spotify, musicbrainz }]`: up to 5 artists whose Wikidata genre (P136) is this genre and who have a MusicBrainz ID. Ranked by log(1 + Wikimedia sitelinks) / √(number of our genres the artist is tagged with), so specialists beat stars with a passing link to the genre; only musical groups and people whose first-listed occupation is a music occupation are kept | Wikidata | CC0 |
 
+## genre_tracks.json
+
+`{ "snapshot": "YYYY-MM-DD", "genres": { "<MusicBrainz genre ID>": { spotify, title, type, year, artist, artistMusicbrainz, releaseGroup, tagVotes } } }`
+
+The **genre pick** autoplayed in the window: a release (album, EP or single) by one of the
+genre's listed artists that MusicBrainz users tagged with this genre (`tagVotes`), most votes
+first, whose release has a Spotify album link recorded **on MusicBrainz**. Built by
+`python scripts/build_genre_tracks.py` from MusicBrainz only (CC0); nothing is fetched from
+Spotify's API (its developer terms rule out this kind of use). A full run took about 70
+minutes with a warm cache and is resumable. Coverage is in STATS.md.
+
 **Licence of this file.** The `summary.text` fields are shortened excerpts of Wikipedia
 articles and remain under CC BY-SA 4.0 (attribution: the article title and URL stored with
 each excerpt); any reuse of them must keep that licence and credit. Everything else in the

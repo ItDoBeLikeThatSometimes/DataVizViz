@@ -4,9 +4,10 @@
 // MusicBrainz genre model. The Spotify player is only loaded when the user asks for it.
 
 import { fingerprintGenres } from './artist.js';
-import { playArtist, autoplayEnabled, setAutoplay } from './spotify.js';
+import { playSpotify, autoplayEnabled, setAutoplay } from './spotify.js';
 
 export const GENRE_INFO_FILE = 'data/genre_info/genre_info.json';
+export const GENRE_TRACKS_FILE = 'data/genre_info/genre_tracks.json';   // genre-tagged albums to play
 const LIST_LIMIT = 10;   // genre names shown per relation before "+N more"
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -17,9 +18,13 @@ const kb = bytes => `${Math.round(bytes / 1000)} kB`;
 export async function loadGenreInfo(fetchJson = url => fetch(url).then(r => r.ok ? r.json() : null)) {
   try { return await fetchJson(GENRE_INFO_FILE); } catch { return null; }
 }
+/** Fetch the genre-tagged albums; resolves to { snapshot, genres } or null if missing. */
+export async function loadGenreTracks(fetchJson = url => fetch(url).then(r => r.ok ? r.json() : null)) {
+  try { return await fetchJson(GENRE_TRACKS_FILE); } catch { return null; }
+}
 
 /** Plain-data view of everything the window shows for one genre (also used by the tests). */
-export function panelContent(model, info, id) {
+export function panelContent(model, info, id, tracks = null) {
   const g = model.byId.get(id), extra = info?.genres?.[id] ?? null;
   const subgenres = model.links.filter(l => l.source === id).map(l => l.target);
   const names = ids => ids.map(x => ({ id: x, name: model.byId.get(x).name }));
@@ -45,6 +50,7 @@ export function panelContent(model, info, id) {
     ].filter(([, list]) => list.length),
     artists: extra?.artists ?? [],
     notable: extra?.notable ?? [],   // linked from the genre's Wikipedia article
+    album: tracks?.genres?.[id] ?? null,   // a release tagged with this genre, played on arrival
     wikidata: extra?.wikidata ? `https://www.wikidata.org/wiki/${extra.wikidata}` : null,
   };
 }
@@ -82,13 +88,16 @@ export function renderGenrePanel(el, content, { onTravel, autoplay = false }) {
       ${otherNote}
       ${c.facts.length ? `<dl class="gp-facts">${c.facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : ''}
       ${c.relations.length ? `<section><h3>Where it sits</h3><dl class="gp-relations">${c.relations.map(relation).join('')}</dl></section>` : ''}
-      ${c.artists.length || c.notable.length ? `<section class="gp-listen"><h3>Start listening ${autoplaySwitch()}</h3>
+      ${c.album || c.artists.length || c.notable.length ? `<section class="gp-listen"><h3>Start listening ${autoplaySwitch()}</h3>
+        ${c.album ? `<div class="gp-album"><button class="gp-play" data-kind="album" data-spotify="${escapeHtml(c.album.spotify)}" aria-label="Play ${escapeHtml(c.album.title)} on Spotify">▶</button>
+          <div><span class="gp-album-title">${escapeHtml(c.album.title)}</span><small>${escapeHtml([c.album.artist, c.album.type, c.album.year].filter(Boolean).join(' · '))}</small></div></div>
+        <p class="gp-credit">Genre pick: tagged ${escapeHtml(c.name)} by ${c.album.tagVotes} MusicBrainz ${c.album.tagVotes === 1 ? 'user' : 'users'}. Autoplay plays this, not an artist's biggest hit.</p>` : ''}
         ${c.artists.length ? `<ul>${c.artists.map(artistRow).join('')}</ul>
         <p class="gp-credit">Musicians and bands tagged ${escapeHtml(c.name)} on Wikidata, genre specialists first.</p>` : ''}
         ${c.notable.length ? `<h4>Mentioned in Wikipedia's article on ${escapeHtml(c.summary?.title ?? c.name)}</h4>
         <ul class="gp-notable">${c.notable.map(artistRow).join('')}</ul>
         <p class="gp-credit">Artists the article links to; ✦ marks those named in its introduction.</p>` : ''}
-        <p class="gp-credit">▶ plays that artist on Spotify (Spotify's player and cookies load from open.spotify.com; full tracks need a Spotify login, otherwise 30-second previews).</p></section>` : ''}
+        <p class="gp-credit">▶ next to an artist plays their own top tracks on Spotify, which may be outside this genre (Spotify's player and cookies load from open.spotify.com; full tracks need a Spotify login, otherwise 30-second previews).</p></section>` : ''}
       <p class="gp-links">${[c.summary && `<a href="${escapeHtml(c.summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, c.wikidata && `<a href="${escapeHtml(c.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>`;
 
   el.querySelectorAll('.gp-genre').forEach(b => b.addEventListener('click', () => onTravel(b.dataset.id)));
@@ -117,12 +126,13 @@ function panelParts(el) {
 function bindPlayers(el, autoplay) {
   const player = el.querySelector('.gp-dock');
   const mark = id => el.querySelectorAll('.gp-play').forEach(x => x.classList.toggle('playing', x.dataset.spotify === id));
-  const start = b => { player.dataset.current = b.dataset.spotify; mark(b.dataset.spotify); playArtist(player, b.dataset.spotify); };
+  const start = b => { player.dataset.current = b.dataset.spotify; mark(b.dataset.spotify); playSpotify(player, b.dataset.kind || 'artist', b.dataset.spotify); };
   el.querySelectorAll('.gp-play').forEach(b => b.addEventListener('click', () => start(b)));
   mark(player.dataset.current);
   const toggle = el.querySelector('.gp-autoplay input');
   toggle?.addEventListener('change', () => setAutoplay(toggle.checked));
-  const first = el.querySelector('.gp-play');
+  // Autoplay: the genre pick on side A (never an artist's top tracks there), the artist on side B.
+  const first = el.querySelector(autoplay === 'artist' ? '.gp-play' : '.gp-play[data-kind="album"]');
   if (autoplay && first && autoplayEnabled() && !player.dataset.current) start(first);
 }
 const autoplaySwitch = () => `<label class="gp-autoplay" title="Start the first artist's Spotify player when you arrive"><input type="checkbox"${autoplayEnabled() ? ' checked' : ''}> Autoplay</label>`;
@@ -154,5 +164,5 @@ export function renderArtistPanel(el, artist, summary, { model, onTravel, autopl
         <p class="gp-credit">▶ plays on Spotify (Spotify's player and cookies load from open.spotify.com; full tracks need a Spotify login, otherwise 30-second previews).</p></section>` : ''}
       <p class="gp-links">${[summary && `<a href="${escapeHtml(summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, artist.wikidata && `<a href="https://www.wikidata.org/wiki/${escapeHtml(artist.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(artist.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>`;
   el.querySelectorAll('.gp-genre').forEach(b => b.addEventListener('click', () => onTravel(b.dataset.id)));
-  if (artist.spotify) bindPlayers(el, autoplay);
+  if (artist.spotify) bindPlayers(el, autoplay && 'artist');
 }

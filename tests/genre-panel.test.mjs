@@ -47,3 +47,10 @@ test('artists linked from the Wikipedia article are listed separately from the t
   assert.deepEqual(c.notable.map(a => [a.name, a.lead]), [['Skrillex', true]]);
   assert.deepEqual(panelContent(model, null, g).notable, []);
 });
+
+test('the genre pick is the genre-tagged album, kept apart from the artists', () => {
+  const g = id('dubstep');
+  const tracks = { genres: { [g]: { spotify: 'abc', title: 'Bangarang', artist: 'Skrillex', type: 'EP', year: '2011', tagVotes: 8 } } };
+  assert.equal(panelContent(model, null, g, tracks).album.title, 'Bangarang');
+  assert.equal(panelContent(model, null, g).album, null);
+});

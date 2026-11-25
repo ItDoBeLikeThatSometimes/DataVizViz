@@ -102,7 +102,9 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   Wikipedia article (credited), an image when Wikidata has one, quick facts, where it sits
   in MusicBrainz (each genre clickable) and artists to start listening with. ▶ plays an
   artist in a player docked at the bottom of the window (Spotify's iFrame API); with
-  **Autoplay** on (default, remembered per browser) the first artist starts on arrival. Genres without an English article show the Wikidata description,
+  **Autoplay** on (default, remembered per browser) the genre's **genre pick** starts on arrival: a
+  release tagged with the genre on MusicBrainz (`data/genre_info/genre_tracks.json`), never an
+  artist's general top tracks. On side B the artist plays. Genres without an English article show the Wikidata description,
   and link a clearly longer article in another language. Data: `data/genre_info` (built by
   `scripts/build_genre_info.py`, coverage in its STATS.md). Travelling on closes the window;
   it reopens on arrival. Timing: `PANEL` in `app.js`.
