@@ -18,6 +18,10 @@ export const radialView = {
   minScale: 0.3,
   maxFit: 1.25,  // fit-to-content may enlarge a small neighbourhood a little
   centerOnSelect: true,
+  // Set before a render to replace the glide for one drawing (used by the search walk):
+  //   { keep: id, mode: 'expand' }  every genre but `keep` grows out of the centre
+  //   { keep: id, mode: 'appear' }  every genre but `keep` fades in where it stands
+  entry: null,
   legend: `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="bundle-key" style="background:${INCOMING}"></i>Arrow into the centre genre</span><span><i class="bundle-key" style="background:${OUTGOING}"></i>Arrow out of it</span><span class="radial-hint">+N: more branches below</span>`,
   layout: (graph, { model, center, families, query }) => layoutRadial(model, { center, families, query }),
   listed: layout => layout.nodes.map(n => n.genre),
@@ -73,12 +77,15 @@ export const radialView = {
       }
       nodes.append(group);
       // Animate from the previous position (relative to the centre) or grow out of the centre.
-      const from = previous.get(g.id) ?? { dx: 0, dy: 0, fresh: true };
+      const entry = radialView.entry, at = { dx: n.dx, dy: n.dy };
+      const from = !entry ? previous.get(g.id) ?? { dx: 0, dy: 0, fresh: true }
+        : g.id === entry.keep ? at : entry.mode === 'appear' ? { ...at, fresh: true } : { dx: 0, dy: 0, fresh: true };
       group.style.transform = `translate(${cx + from.dx}px, ${cy + from.dy}px)`;
       if (from.fresh) group.style.opacity = '0';
       moves.push([group, n]);
     }
     world.append(nodes);
+    radialView.entry = null;
     previous = new Map(layout.nodes.map(n => [n.id, { dx: n.dx, dy: n.dy }]));
     world.getBoundingClientRect();   // commit start positions before transitioning
     requestAnimationFrame(() => { for (const [group, n] of moves) { group.style.transform = `translate(${n.x}px, ${n.y}px)`; group.style.opacity = ''; } });

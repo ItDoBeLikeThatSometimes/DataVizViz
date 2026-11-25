@@ -44,6 +44,43 @@ export function neighbourhood(model, id) {
   return result;
 }
 
+/** Genres from the top down to id along the first subgenre parent (the breadcrumb trail). */
+export function trail(model, id) {
+  const chain = [];
+  for (let g = model.byId.get(id); g; g = model.byId.get(g.subgenreOf[0])) chain.unshift(g.id);
+  return chain;
+}
+
+/**
+ * Centres to pass through when going from one genre to another ('' = overview), so a
+ * search shows where the result sits in the taxonomy: up the current trail to the nearest
+ * genre the two trails share (or straight out to the overview when they share none), then
+ * down the target's trail one level at a time. Every step is drawn in the view before it,
+ * so each move follows a visible link. A target already drawn around the current centre is
+ * one step.
+ */
+export function navigationPath(model, from, to) {
+  if (from === to) return [];
+  if (from && Object.values(neighbourhood(model, from)).some(list => list.includes(to))) return [to];
+  const up = from ? trail(model, from).reverse() : [], down = trail(model, to);
+  const shared = up.findIndex(id => down.includes(id));
+  const steps = shared >= 0 ? up.slice(1, shared + 1) : from ? [''] : [];
+  const start = shared < 0 ? 0 : down.indexOf(up[shared]) + 1;
+  return [...steps, ...down.slice(start)];
+}
+
+/**
+ * True when `to` is drawn upstream of the centre genre `from`, i.e. its arrow points into
+ * the centre: a parent, a fusion component or an influence. Travelling there zooms out,
+ * so the camera move agrees with the arrows. The overview ('') is upstream of everything.
+ */
+export function isUpstream(model, from, to) {
+  if (!to) return true;
+  if (!from) return false;
+  const groups = neighbourhood(model, from);
+  return RING_GROUPS.some(g => g.direction === 'in' && groups[g.key].includes(to));
+}
+
 /** Ids of top-level genres for the overview, largest branch first. */
 export function topLevelGenres(model, families) {
   const selected = new Set(families ?? model.families.map(f => f.id));

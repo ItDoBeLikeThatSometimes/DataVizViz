@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutRadial, neighbourhood, topLevelGenres } from '../radial.js';
+import { isUpstream, layoutRadial, navigationPath, neighbourhood, topLevelGenres, trail } from '../radial.js';
 import { realModel, fixture } from './helpers.mjs';
 
 const model = realModel();
@@ -124,4 +124,35 @@ test('upstream genres sit at the top, downstream at the bottom, and rings do not
   }
   const nightcore = layoutRadial(model, { center: id('nightcore') });
   assert(Math.sin(nightcore.nodes.find(n => n.group === 'influenced').angle) > 0.9, 'genres it influenced are below it');
+});
+
+test('search navigation walks the subgenre trail, one visible link per step', () => {
+  const names = path => path.map(x => x ? model.byId.get(x).mbName : '');
+  assert.deepEqual(names(navigationPath(model, '', id('dariacore'))), ['electronic', 'edm', 'dariacore']);
+  assert.deepEqual(names(navigationPath(model, id('rock'), id('dariacore'))), ['', 'electronic', 'edm', 'dariacore']);
+  assert.deepEqual(names(navigationPath(model, id('acid techno'), id('deep house'))), ['techno', 'edm', 'house', 'deep house']);
+  assert.deepEqual(names(navigationPath(model, id('indie rock'), id('shoegaze'))), ['shoegaze']);   // already on screen
+  assert.deepEqual(names(navigationPath(model, id('deep house'), id('dariacore'))), ['house', 'edm', 'dariacore']);
+  assert.equal(navigationPath(model, id('deep house'), id('shoegaze'))[0], '');   // nothing shared: straight out
+  assert.deepEqual(navigationPath(model, id('edm'), id('edm')), []);
+  assert.deepEqual(names(navigationPath(model, id('dariacore'), id('electronic'))), ['edm', 'electronic']);   // breadcrumb
+  assert.deepEqual(navigationPath(model, id('dariacore'), ''), ['']);   // "All genres"
+  // Every step is drawn around the previous centre.
+  for (const [from, to] of [['', 'acid techno'], ['dariacore', 'bebop'], ['deep house', 'techno']]) {
+    let at = from && id(from);
+    for (const step of navigationPath(model, at, id(to))) {
+      assert(layoutRadial(model, { center: at }).byId.has(step) || step === '', `${at} -> ${step}`);
+      at = step;
+    }
+    assert.equal(at, id(to));
+  }
+  assert.deepEqual(trail(model, id('dariacore')).map(x => model.byId.get(x).mbName), ['electronic', 'edm', 'dariacore']);
+});
+
+test('travel zooms out towards every genre whose arrow points into the centre', () => {
+  const centre = id('shoegaze'), groups = neighbourhood(model, centre);
+  for (const key of ['parent', 'influencedBy']) assert(groups[key].length && groups[key].every(n => isUpstream(model, centre, n)), key);
+  for (const key of ['fusion', 'influenced']) assert(groups[key].length && groups[key].every(n => !isUpstream(model, centre, n)), key);
+  assert(isUpstream(model, id('jazz blues'), model.byId.get(id('jazz blues')).fusionOf[0]));   // fusion component
+  assert(isUpstream(model, centre, '') && !isUpstream(model, '', centre));
 });

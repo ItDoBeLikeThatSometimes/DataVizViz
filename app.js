@@ -3,6 +3,7 @@ import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
 import { sugiyamaView, svgElement } from './sugiyama-view.js';
 import { bundlingView } from './bundling-view.js';
 import { radialView } from './radial-view.js';
+import { navigationPath, isUpstream, layoutRadial, CENTER_DOT } from './radial.js';
 
 const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -35,6 +36,8 @@ function initializeControls() {
   $('clear-search').addEventListener('click', () => { clearTimeout(searchTimer); state.query = ''; state.focusId = ''; if (!state.families.size) state.families = defaults().families; render(); });
   $('clear-focus').addEventListener('click', () => { state.focusId = ''; render(); });
   $('reset').addEventListener('click', () => { clearTimeout(searchTimer); state = { ...defaults(), view: state.view }; render(); });
+  // Using any control stops a search walk in progress (choosing a search result then starts a new one).
+  for (const bar of document.querySelectorAll('.explorer-toolbar, .filter-bar')) for (const type of ['click', 'change']) bar.addEventListener(type, stopWalk, true);
   $('view-select').addEventListener('change', event => { state.view = event.target.value; render(); });
   $('show-influences').addEventListener('change', event => { state.influences = event.target.checked; render(); });
   let betaTimer;
@@ -177,10 +180,107 @@ function goToGenre(id) {
   const g = model.byId.get(id);
   closeSearch(); $('search').value = ''; state.query = '';
   if (!g.familyIds.some(f => state.families.has(f))) for (const f of g.familyIds) state.families.add(f);
-  if (view.centerOnSelect) { selectGenre(id); return; }                          // re-centres (one render)
+  if (view.centerOnSelect) { walkTo(id); return; }                               // walks down the trail to it
   if (!g.connected) { state.focusId = ''; render(); selectGenre(id); return; }   // listed below the chart
   state.focusId = id; state.selectedId = id; state.sharedOnly = false; render();
 }
+
+// The drill-down shows a search result by walking to it one level at a time: up to the
+// genre the current position shares with it (or the overview), then down its subgenre
+// trail. Every step is one continuous camera move, so it reads as travelling through the
+// layers rather than as a cut:
+//   down  pan until the next genre is in the middle, then zoom straight into it while the
+//         rest fades; at the moment its dot is as large as a centre dot, the next level is
+//         drawn with it at the centre and its neighbours grow out of it.
+//   up    (to a parent, fusion component or influence: any arrow into the centre)
+//         the current neighbours fold into the centre genre, then the level above is drawn
+//         with the camera on that genre (same place, same size) and zooms out to fit.
+// Esc skips to the end; clicking anything stops the walk.
+const WALK = { pan: 450, zoomIn: 600, fold: 380, zoomOut: 850, pause: 420 };
+const EASE = { inOut: 'cubic-bezier(.45,0,.55,1)', in: 'cubic-bezier(.55,0,.85,.35)', out: 'cubic-bezier(.15,.65,.35,1)' };
+let walk = null;
+// Stopping part-way redraws the current genre plainly (no zoomed camera or faded marks left).
+function stopWalk() { if (walk) { walk = null; render(); } }
+
+// A camera puts world point (x, y) at the centre of the visible chart area at scale s.
+const camera = (s, x, y) => {
+  const cx = container.scrollLeft + container.clientWidth / 2, cy = container.scrollTop + container.clientHeight / 2;
+  return { s, x: cx - x * s, y: cy - y * s };
+};
+const css = cam => `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
+const fitted = () => ({ s: scale, x: viewOffset.x, y: viewOffset.y });
+const done = animation => animation.finished.catch(() => {});
+// Animate the world group between two cameras (Web Animations, so a late first frame
+// delays the move instead of cutting it short). The result holds the end camera until
+// cancelled; cancelling hands control back to the transform attribute.
+function moveCamera(from, to, ms, easing) {
+  world.style.transformOrigin = '0 0';
+  return world.animate([{ transform: css(from) }, { transform: css(to) }], { duration: ms, easing, fill: 'forwards' });
+}
+const dotRadius = id => Number(world.querySelector(`.radial-node[data-id="${CSS.escape(id)}"] .node-dot`)?.getAttribute('r') || 0);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Fade every node and link that `keep` rejects.
+function fadeMarks(keep, opacity, ms) {
+  return Promise.all([...world.querySelectorAll('.radial-node, .radial-edge')].filter(el => !keep(el))
+    .map(el => done(el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity }], { duration: ms, fill: 'forwards' }))));
+}
+
+async function walkTo(id) {
+  stopWalk();
+  const steps = navigationPath(model, state.query.trim() ? '' : state.selectedId, id);
+  if (!steps.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return selectGenre(id);
+  const w = walk = { target: id };
+  const draw = (nextId, entry) => { radialView.entry = entry; state.selectedId = nextId; state.query = ''; render(); };
+
+  // Down: pan, then zoom into the next genre until its dot matches the coming centre dot.
+  const goDown = async (nextId, here) => {
+    const node = layout.byId.get(nextId);
+    if (!node) return draw(nextId, { keep: nextId, mode: 'expand' });   // not on screen
+    const coming = layoutRadial(model, { center: nextId, families: [...state.families] });
+    const endScale = CENTER_DOT * coming.emphasis * fitScale(coming.bounds) / dotRadius(nextId);
+    view.highlight(world, layout, nextId);
+    const link = el => [el.dataset.source, el.dataset.target].includes(nextId);
+    fadeMarks(el => el.dataset.id === nextId || el.dataset.id === here || link(el), .3, 300);
+    await done(moveCamera(fitted(), camera(scale, node.x, node.y), WALK.pan, EASE.inOut));
+    if (walk !== w) return;
+    const label = world.querySelector(`.radial-node[data-id="${CSS.escape(nextId)}"] .graph-label`);
+    label?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.zoomIn / 2, fill: 'forwards' });
+    fadeMarks(el => el.dataset.id === nextId, 0, WALK.zoomIn * .7);
+    await done(moveCamera(camera(scale, node.x, node.y), camera(endScale, node.x, node.y), WALK.zoomIn, EASE.in));
+    if (walk !== w) return;
+    draw(nextId, { keep: nextId, mode: 'expand' });
+    // The new centre sits mid-screen at fit already; only a clamped fit needs a nudge.
+    const settle = moveCamera(camera(scale, layout.center.x, layout.center.y), fitted(), 400, EASE.out);
+    await done(settle); settle.cancel();
+  };
+
+  // Up: fold the neighbours into the centre, then zoom out of it inside the level above.
+  const goUp = async (nextId, here) => {
+    const c = layout.center, centreScreen = here ? dotRadius(here) * scale : 0;
+    const folds = [...world.querySelectorAll('.radial-node')].filter(el => el.dataset.id !== here).map(el =>
+      done(el.animate([{ transform: getComputedStyle(el).transform, opacity: 1 }, { transform: `translate(${c.x}px, ${c.y}px)`, opacity: 0 }], { duration: WALK.fold, easing: EASE.in, fill: 'forwards' })));
+    await Promise.all([...folds, fadeMarks(el => el.classList.contains('radial-node'), 0, WALK.fold * .6)]);
+    if (walk !== w) return;
+    draw(nextId, { keep: here, mode: 'appear' });
+    const old = here && layout.byId.get(here), r = here ? dotRadius(here) : 0;
+    const start = old && r ? camera(centreScreen / r, old.x, old.y) : camera(scale * 1.8, layout.center.x, layout.center.y);
+    const zoom = moveCamera(start, fitted(), WALK.zoomOut, EASE.out);
+    await done(zoom); zoom.cancel();
+  };
+
+  for (const [i, nextId] of steps.entries()) {
+    if (walk !== w || !view.centerOnSelect) return;
+    if (i) { await sleep(WALK.pause); if (walk !== w) return; }
+    const here = state.selectedId;
+    const up = isUpstream(model, here, nextId);
+    await (up ? goUp : goDown)(nextId, here);
+  }
+  if (walk === w) walk = null;
+}
+// Clicks in the chart and on the trail travel with the same camera moves as a search
+// (one step for a neighbour, several for a breadcrumb further up); other views just select.
+function travelTo(id) { if (view.centerOnSelect && id !== state.selectedId) walkTo(id); else selectGenre(id); }
+function finishWalk() { const target = walk?.target; stopWalk(); if (target) selectGenre(target); return !!target; }
 
 // Search as a filter: the drill-down shows a ring of all matches, the other views filter.
 function showAllMatches(text) {
@@ -240,9 +340,9 @@ function applyTransform() {
   view.highlight(world, layout, hoveredId || state.selectedId);
 }
 const bounds = () => layout.bounds ?? { x: 0, y: 0, width: layout.width, height: layout.height };
+const fitScale = (box = bounds()) => view.fit ? clampScale(Math.min(view.maxFit ?? 1, (container.clientWidth - 32) / box.width, (container.clientHeight - 32) / box.height)) : 1;
 function resetView() {
-  const box = bounds();
-  scale = view.fit ? clampScale(Math.min(view.maxFit ?? 1, (container.clientWidth - 32) / box.width, (container.clientHeight - 32) / box.height)) : 1;
+  scale = fitScale();
   applyTransform(); container.scrollTop = 0; container.scrollLeft = 0;
 }
 const clampScale = value => Math.max(view.minScale ?? .85, Math.min(2.5, value));
@@ -259,6 +359,7 @@ function zoomAt(factor, x = container.clientWidth / 2, y = container.clientHeigh
 function isSelectable(id) { return !!id && (view.centerOnSelect ? model.byId.has(id) : layout.byId.has(id) || unconnected.some(g => g.id === id)); }
 
 function selectGenre(id, center = false) {
+  stopWalk();
   state.selectedId = isSelectable(id) ? id : '';
   if (view.centerOnSelect) { if (state.selectedId) { state.query = ''; } render(); return; }
   $('record-select').value = layout.byId.has(state.selectedId) ? state.selectedId : '';
@@ -306,7 +407,7 @@ function updateBreadcrumb() {
   for (let g = model.byId.get(state.selectedId); g; g = model.byId.get(g.subgenreOf[0])) chain.unshift(g);
   const crumb = (label, id, current) => current ? `<span aria-current="page">${escapeHtml(label)}</span>` : `<button data-id="${escapeHtml(id)}">${escapeHtml(label)}</button>`;
   nav.innerHTML = [crumb(state.query.trim() ? `Search: “${state.query.trim()}”` : 'All genres', '', !chain.length), ...chain.map((g, i) => crumb(g.name, g.id, i === chain.length - 1))].join('<span aria-hidden="true">›</span>');
-  for (const button of nav.querySelectorAll('button')) button.addEventListener('click', () => selectGenre(button.dataset.id));
+  for (const button of nav.querySelectorAll('button')) button.addEventListener('click', () => travelTo(button.dataset.id));
 }
 
 function genreKind(g) {
@@ -391,7 +492,7 @@ document.addEventListener('mouseup', event => {
   if (!dragged) {
     const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.graph-node,.graph-edge,.open-branch');
     if (target?.dataset.openId) openBranch(target.dataset.openId);
-    else if (target) selectGenre(target.dataset.id || target.dataset.target);
+    else if (target) travelTo(target.dataset.id || target.dataset.target);
   }
 });
 const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
@@ -403,7 +504,7 @@ chart.addEventListener('keydown', event => {
   if (event.key === '+' || event.key === '=') zoomAt(1.2);
   else if (event.key === '-') zoomAt(1 / 1.2);
   else if (event.key === '0' || event.key === 'Home') resetView();
-  else if (event.key === 'Escape') { hoveredId = ''; $('tooltip').hidden = true; selectGenre(''); }
+  else if (event.key === 'Escape') { hoveredId = ''; $('tooltip').hidden = true; if (!finishWalk()) selectGenre(''); }
   else { const delta = { ArrowLeft: [-50, 0], ArrowRight: [50, 0], ArrowUp: [0, -50], ArrowDown: [0, 50] }[event.key]; if (delta) { container.scrollLeft += delta[0]; container.scrollTop += delta[1]; } }
 });
 

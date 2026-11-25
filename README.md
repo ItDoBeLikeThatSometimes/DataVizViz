@@ -72,10 +72,23 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   changing the chart, ranked exact match → name starts with → a word starts with → name
   contains, then aliases and origin areas (accents ignored; "kaseko" finds kasékò, "rnb"
   finds R&B through its alias). Each suggestion shows where the genre sits ("Electronic ›
-  EDM"). Choose one with the arrow keys and Enter, or click: the drill-down centres it, the
+  EDM"). Choose one with the arrow keys and Enter, or click: the drill-down walks to it, the
   other views open its branch. The last option, **Show all N matches in the chart**, uses
   the search as a filter instead (a ring of matches in the drill-down). Escape closes the
   list, then clears the search.
+- **Search walk and click travel** (drill-down): instead of jumping, the view moves one level at a time, up
+  to the genre the current centre shares with the result (or straight out to the overview
+  if none), then down the result's subgenre trail, e.g. Overview → Electronic → EDM →
+  Dariacore. Each step is one continuous camera move. Going down, the camera pans until
+  the next genre is in the middle, then zooms straight into it while the rest fades; when
+  its dot is as large as a centre dot, the next level opens out of it. Going up, the
+  neighbours fold into the centre genre and the camera zooms out of it into the level above
+  (same place, same size, so there is no jump). Each step follows a link that was on
+  screen, so you see where the genre sits (staged pan-and-zoom after van Wijk & Nuij 2003;
+  animation aids the mental map, Bederson & Boltman 1999). Escape skips to the end;
+  clicking anything stops the walk; with reduced motion turned on it jumps straight there.
+  Clicking a genre in the chart or a step of the trail above it travels the same way (one
+  step for a neighbour, several for an ancestor further up). Timing: `WALK` in `app.js`.
 - **Shared genres only** (default) shows genres with more than one parent, with their
   full ancestry. Searching turns it off.
 - **Hide implied links** hides a link when a longer path already connects the same two
