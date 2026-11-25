@@ -2,7 +2,7 @@ import { loadGenreModel, LINK_LABEL, DATA_FILES, NO_PARENT_FAMILY, normalizeText
 import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
 import { sugiyamaView, svgElement } from './sugiyama-view.js';
 import { bundlingView } from './bundling-view.js';
-import { radialView } from './radial-view.js';
+import { radialView, setSpinning } from './radial-view.js';
 import { navigationPath, isUpstream, layoutRadial, CENTER_DOT } from './radial.js';
 
 const $ = id => document.getElementById(id);
@@ -200,7 +200,7 @@ const WALK = { pan: 450, zoomIn: 600, fold: 380, zoomOut: 850, pause: 420 };
 const EASE = { inOut: 'cubic-bezier(.45,0,.55,1)', in: 'cubic-bezier(.55,0,.85,.35)', out: 'cubic-bezier(.15,.65,.35,1)' };
 let walk = null;
 // Stopping part-way redraws the current genre plainly (no zoomed camera or faded marks left).
-function stopWalk() { if (walk) { walk = null; render(); } }
+function stopWalk() { if (walk) { walk = null; setSpinning(false); render(); } }
 
 // A camera puts world point (x, y) at the centre of the visible chart area at scale s.
 const camera = (s, x, y) => {
@@ -273,9 +273,10 @@ async function walkTo(id) {
     if (i) { await sleep(WALK.pause); if (walk !== w) return; }
     const here = state.selectedId;
     const up = isUpstream(model, here, nextId);
+    setSpinning(up ? -1 : 1);   // the record turns back when zooming out
     await (up ? goUp : goDown)(nextId, here);
   }
-  if (walk === w) walk = null;
+  if (walk === w) { walk = null; setSpinning(false); }
 }
 // Clicks in the chart and on the trail travel with the same camera moves as a search
 // (one step for a neighbour, several for a breadcrumb further up); other views just select.

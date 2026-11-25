@@ -153,11 +153,13 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .radial-node .graph-label { paint-order:stroke; stroke:#111613; stroke-width:3px; }
 .radial-center-label { font-weight:700; }
 .radial-more { fill:#8f9a86; font-weight:400; }
-.radial-ring { fill:none; stroke:#2a3328; stroke-dasharray:2 5; }
+.radial-ring { fill:none; stroke:#4b5745; stroke-width:1; }
+.radial-track { fill:none; stroke:#050605; }   /* smooth band in the grooves, like the gap between tracks */
 .radial-edge { animation: radial-fade .5s .25s both; transition: opacity .2s; }
 .radial-hint { color:#8f9a86; }
+.vinyl { pointer-events:none; animation: radial-fade .6s both; }
 @keyframes radial-fade { from { opacity:0; } }
-@media (prefers-reduced-motion: reduce) { .radial-node, .radial-edge { transition:none; animation:none; } }
+@media (prefers-reduced-motion: reduce) { .radial-node, .radial-edge, .vinyl { transition:none; animation:none; } }
 .line-key { display:inline-block; width:22px; border-top:2px solid #c9cdb9; vertical-align:middle; margin-right:6px; }
 .line-dashed { border-top-style:dashed; }
 .line-dotted { border-top-style:dotted; }

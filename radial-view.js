@@ -11,6 +11,67 @@ const VERB = { parent: 'has subgenre', subgenre: 'has subgenre', component: 'is 
 const deg = rad => rad * 180 / Math.PI;
 let previous = new Map();   // id -> { dx, dy } relative to the centre, from the last drawing
 
+// A vinyl record under the rings: the disc reaches just past the outermost ring, grooves
+// are one repeating radial gradient, and the paper label inside the inner ring takes the
+// centre genre's family colour (kept faint so the labels on top stay readable).
+const VINYL = { disc: '#050605', groove: '#e5dfcd', edge: '#3d4838', blank: '#b5a47c' };
+function drawVinyl(defs, layout, model) {
+  const { x: cx, y: cy } = layout.center, k = layout.emphasis ?? 1;
+  const outerRing = Math.max(...layout.nodes.map(n => layout.radius[n.ring] ?? 0), layout.radius[1]);
+  // The record spans everything drawn (labels included), as far as the fitted area allows.
+  const b = layout.bounds, R = Math.max(outerRing + 22 * k, b ? Math.min(b.width, b.height) / 2 - 2 : 0), labelR = layout.focus ? layout.radius[1] * 0.58 : Math.min(70, outerRing * 0.3);
+  const color = layout.focus ? model.colorOf(layout.focus) : VINYL.blank;
+  const grooves = svgElement('radialGradient', { id: 'vinyl-grooves', gradientUnits: 'userSpaceOnUse', cx, cy, r: 4.5 * k, spreadMethod: 'repeat' });
+  for (const [offset, opacity] of [[0, 0], [0.35, 0.07], [0.65, 0], [1, 0]]) grooves.append(svgElement('stop', { offset, 'stop-color': VINYL.groove, 'stop-opacity': opacity }));
+  const sheen = svgElement('linearGradient', { id: 'vinyl-sheen', x1: 0, y1: 0, x2: 1, y2: 1 });
+  for (const [offset, opacity] of [[0, 0], [0.3, 0.09], [0.5, 0], [0.7, 0.07], [1, 0]]) sheen.append(svgElement('stop', { offset, 'stop-color': '#ffffff', 'stop-opacity': opacity }));
+  defs.append(grooves, sheen);
+
+  const g = svgElement('g', { class: 'vinyl', 'aria-hidden': 'true' });
+  g.append(svgElement('circle', { cx, cy, r: R, fill: VINYL.disc, stroke: VINYL.edge, 'stroke-width': 1.5 }));
+  g.append(svgElement('circle', { cx, cy, r: R - 6 * k, fill: 'url(#vinyl-grooves)' }));
+  g.append(svgElement('circle', { cx, cy, r: R, fill: 'url(#vinyl-sheen)' }));
+  // Run-out area and paper label.
+  g.append(svgElement('circle', { cx, cy, r: labelR + 10 * k, fill: VINYL.disc }));
+  g.append(svgElement('circle', { cx, cy, r: labelR, fill: color, 'fill-opacity': 0.16, stroke: color, 'stroke-opacity': 0.45, 'stroke-width': 1.2 }));
+  g.append(svgElement('circle', { cx, cy, r: labelR * 0.82, fill: 'none', stroke: color, 'stroke-opacity': 0.18, 'stroke-width': 0.8 }));
+  // Printed text around the label edge; it turns with the record, so the spin is visible
+  // (a real record's sheen stays still while the label turns).
+  const printR = labelR * 0.88, size = labelR * 0.11;
+  defs.append(svgElement('path', { id: 'vinyl-print-path', d: `M${cx - printR},${cy} a${printR},${printR} 0 1,1 ${2 * printR},0 a${printR},${printR} 0 1,1 ${-2 * printR},0` }));
+  const family = layout.focus ? model.familyById.get(layout.focus.family)?.name ?? '' : 'All genres';
+  const print = svgElement('text', { class: 'vinyl-print', fill: color, 'fill-opacity': 0.8, 'font-size': size, 'font-weight': 700, 'letter-spacing': size * 0.12 });
+  print.append(svgElement('textPath', { href: '#vinyl-print-path', startOffset: '0' }, `BRANCH ✦ 33⅓ RPM ✦ ${family.toUpperCase()} ✦ MUSICBRAINZ ✦ SIDE A`));
+  const spin = svgElement('g', { class: 'vinyl-spin', transform: `rotate(${spinner.angle} ${cx} ${cy})`, 'data-cx': cx, 'data-cy': cy });
+  spin.append(print);
+  // Two short bright arcs on the rim, opposite each other: easy to follow while turning.
+  const arc = from => { const a = from * Math.PI / 180, b = a + 0.7, r = labelR * 0.985;
+    return `M${cx + r * Math.cos(a)},${cy + r * Math.sin(a)} A${r},${r} 0 0,1 ${cx + r * Math.cos(b)},${cy + r * Math.sin(b)}`; };
+  for (const from of [-60, 120]) spin.append(svgElement('path', { d: arc(from), fill: 'none', stroke: color, 'stroke-opacity': 0.85, 'stroke-width': Math.max(2, labelR * 0.05), 'stroke-linecap': 'round' }));
+  g.append(spin);
+  if (!layout.focus) g.append(svgElement('circle', { cx, cy, r: 3.5, fill: '#111613', stroke: VINYL.edge }));   // spindle hole
+  return g;
+}
+
+// The record turns at 33⅓ rpm (200°/s) while the view travels: clockwise when diving in,
+// counter-clockwise when zooming out. Speed changes (and reversals) ease smoothly. The angle carries over between drawings, so a new level does not jump.
+const spinner = { angle: 0, speed: 0, target: 0, last: 0, frame: 0 };
+const RPM_33 = 200, SPIN_EASE = 0.35;   // degrees per second; seconds to reach ~63% of the target speed
+function spinFrame(now) {
+  const dt = Math.min(0.1, (now - (spinner.last || now)) / 1000);
+  spinner.last = now;
+  spinner.speed += (spinner.target - spinner.speed) * (1 - Math.exp(-dt / SPIN_EASE));
+  spinner.angle = (spinner.angle + spinner.speed * dt) % 360;
+  for (const el of document.querySelectorAll('.vinyl-spin')) el.setAttribute('transform', `rotate(${spinner.angle} ${el.dataset.cx} ${el.dataset.cy})`);
+  if (spinner.target || Math.abs(spinner.speed) > 0.5) spinner.frame = requestAnimationFrame(spinFrame);
+  else { spinner.speed = 0; spinner.frame = 0; spinner.last = 0; }
+}
+/** direction: 1 clockwise, -1 counter-clockwise, 0 (or false) stop. */
+export function setSpinning(direction) {
+  spinner.target = RPM_33 * Number(direction || 0);
+  if (!spinner.frame) spinner.frame = requestAnimationFrame(spinFrame);
+}
+
 export const radialView = {
   id: 'radial',
   title: 'RADIAL DRILL-DOWN',
@@ -41,8 +102,17 @@ export const radialView = {
       marker.append(svgElement('path', { d: 'M0,0 L10,5 L0,10 Z', fill: color }));
       defs.append(marker);
     }
+    world.append(drawVinyl(defs, layout, model));
+    // Each ring is a smooth "track gap" in the grooves with a thin line, so the rings the
+    // genres sit on stay visible over the record.
     const guides = svgElement('g', { class: 'radial-guides' });
-    for (const r of new Set(Object.values(layout.radius))) if (layout.nodes.length) guides.append(svgElement('circle', { cx, cy, r, class: 'radial-ring' }));
+    // Just wider than the largest dot on it (overview dots up to 7.5, others NODE_DOT, times k).
+    const track = (2 * (layout.mode === 'overview' ? 7.5 : NODE_DOT) + 3) * k;
+    for (const ring of new Set(layout.nodes.map(n => n.ring).filter(Boolean))) {
+      const r = layout.radius[ring];
+      guides.append(svgElement('circle', { cx, cy, r, class: 'radial-track', 'stroke-width': track }));
+      guides.append(svgElement('circle', { cx, cy, r, class: 'radial-ring' }));
+    }
     world.append(guides);
 
     const edges = svgElement('g', { class: 'edges radial-edges' });

@@ -47,7 +47,12 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   arrows. Every link has an arrowhead (parent → subgenre, component → fusion genre,
   influencer → influenced): solid for subgenre, dashed for fusion, dotted for influence;
   orange arrows point into the centre genre, teal arrows out of it. Hover a link for the
-  relation. **+N** marks genres with further branches, and sparse neighbourhoods are drawn
+  relation. The rings sit on a vinyl record (decoration only; each ring is a smooth track
+  gap in the grooves): the paper label takes the centre genre's family colour and its main
+  genre printed round the edge. While the view
+  travels (search, clicks) the record turns at 33⅓ rpm: clockwise when diving in,
+  counter-clockwise when zooming out, easing up, down and through each reversal.
+  **+N** marks genres with further branches, and sparse neighbourhoods are drawn
   with larger dots and labels. Genres that stay on screen glide to their new place; the
   trail above the chart (All genres › electronic › edm › techno) leads back. Only the
   neighbourhood is drawn (10–90 genres), so this view stays fast and every label is readable.
