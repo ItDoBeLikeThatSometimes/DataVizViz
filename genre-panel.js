@@ -101,6 +101,11 @@ export function renderGenrePanel(el, content, { onTravel }) {
     }
     b.replaceWith(frag);
   }));
+  bindPlayers(el);
+}
+
+// ▶ buttons load Spotify's artist player into the window's .gp-player (only on click).
+function bindPlayers(el) {
   const player = el.querySelector('.gp-player');
   el.querySelectorAll('.gp-play').forEach(b => b.addEventListener('click', () => {
     el.querySelectorAll('.gp-play').forEach(x => x.classList.toggle('playing', x === b));
@@ -108,4 +113,36 @@ export function renderGenrePanel(el, content, { onTravel }) {
     player.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     player.innerHTML = `<iframe title="Spotify player" src="https://open.spotify.com/embed/artist/${encodeURIComponent(b.dataset.spotify)}?theme=0" width="100%" height="152" frameborder="0" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>`;
   }));
+}
+
+/**
+ * Side B window: an artist from MusicBrainz, the opening of its Wikipedia article (when it
+ * has loaded), its genres with vote counts (each travels to the genre) and Spotify's player.
+ */
+export function renderArtistPanel(el, artist, summary, { model, onTravel }) {
+  const life = artist.begin ? `${artist.begin.slice(0, 4)}–${artist.ended ? (artist.end || '?').slice(0, 4) : ''}` : '';
+  const facts = [['Type', artist.type], ['Area', artist.area], [artist.type === 'Person' ? 'Born' : 'Active', artist.type === 'Person' ? artist.begin : life]].filter(([, v]) => v);
+  const known = artist.genres.filter(g => model.byId.has(g.id));
+  el.innerHTML = `
+    <div class="gp-scroll">
+      <header class="gp-head">
+        <div class="eyebrow">SIDE B · ARTIST</div>
+        <h2>${escapeHtml(artist.name)}</h2>
+        ${artist.disambiguation ? `<p class="gp-description">${escapeHtml(artist.disambiguation)}</p>` : ''}
+      </header>
+      ${summary ? `<section class="gp-summary"><p>${escapeHtml(summary.text)}</p>
+        <p class="gp-credit">Excerpt from Wikipedia: <a href="${escapeHtml(summary.url)}" target="_blank" rel="noopener">${escapeHtml(summary.title)} ↗</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p></section>` : ''}
+      ${facts.length ? `<dl class="gp-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : ''}
+      <section><h3>Genres on MusicBrainz</h3>
+        ${known.length ? `<div class="gp-artist-genres">${known.map(g => `<button class="gp-genre" data-id="${escapeHtml(g.id)}" style="--dot:${model.colorOf(model.byId.get(g.id))}"><i></i>${escapeHtml(model.byId.get(g.id).name)} <span>${g.count}</span></button>`).join('')}</div>
+        <p class="gp-credit">Numbers are votes by MusicBrainz users. Click a genre to flip to side A and travel there.</p>`
+        : `<p class="gp-note">No genres tagged yet. <a href="${escapeHtml(artist.url)}" target="_blank" rel="noopener">Add them on MusicBrainz ↗</a></p>`}
+      </section>
+      ${artist.spotify ? `<section class="gp-listen"><h3>Listen</h3><ul><li><button class="gp-play" data-spotify="${escapeHtml(artist.spotify)}" aria-label="Play ${escapeHtml(artist.name)} on Spotify">▶</button><span>${escapeHtml(artist.name)} on Spotify</span></li></ul>
+        <div class="gp-player" hidden></div>
+        <p class="gp-credit">▶ loads Spotify's player (Spotify's cookies apply; full tracks need a Spotify login, otherwise previews).</p></section>` : ''}
+      <p class="gp-links">${[summary && `<a href="${escapeHtml(summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, artist.wikidata && `<a href="https://www.wikidata.org/wiki/${escapeHtml(artist.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(artist.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>
+    </div>`;
+  el.querySelectorAll('.gp-genre').forEach(b => b.addEventListener('click', () => onTravel(b.dataset.id)));
+  if (artist.spotify) bindPlayers(el);
 }

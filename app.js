@@ -3,7 +3,9 @@ import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
 import { sugiyamaView, svgElement } from './sugiyama-view.js';
 import { bundlingView } from './bundling-view.js';
 import { radialView, setSpinning } from './radial-view.js';
-import { loadGenreInfo, panelContent, renderGenrePanel } from './genre-panel.js';
+import { loadGenreInfo, panelContent, renderGenrePanel, renderArtistPanel } from './genre-panel.js';
+import { artistView } from './artist-side.js';
+import { searchArtists, loadArtist, loadArtistSummary, BusyError } from './artist.js';
 import { navigationPath, isUpstream, layoutRadial, CENTER_DOT } from './radial.js';
 
 const $ = id => document.getElementById(id);
@@ -13,7 +15,7 @@ const chart = $('chart'), container = $('chart-container');
 const VIEWS = { radial: radialView, sugiyama: sugiyamaView, bundling: bundlingView };
 let view = radialView;
 let model, graph, layout, world, unconnected = [];
-const defaults = () => ({ families: new Set(model.families.map(f => f.id)), query: '', focusId: '', selectedId: '', sharedOnly: true, direction: 'down', hideImplied: false, view: 'radial', beta: 0.85, influences: true });
+const defaults = () => ({ families: new Set(model.families.map(f => f.id)), query: '', focusId: '', selectedId: '', sharedOnly: true, direction: 'down', hideImplied: false, view: 'radial', beta: 0.85, influences: true, artist: null });
 let state;
 let scale = 1, viewOffset = { x: 16, y: 16 }, hoveredId = '', renderPending = false, searchTimer;
 
@@ -39,7 +41,7 @@ function initializeControls() {
   $('reset').addEventListener('click', () => { clearTimeout(searchTimer); state = { ...defaults(), view: state.view }; render(); });
   // Using any control stops a search walk in progress (choosing a search result then starts a new one).
   for (const bar of document.querySelectorAll('.explorer-toolbar, .filter-bar')) for (const type of ['click', 'change']) bar.addEventListener(type, stopWalk, true);
-  $('view-select').addEventListener('change', event => { state.view = event.target.value; render(); });
+  $('view-select').addEventListener('change', event => { state.view = event.target.value; state.artist = null; render(); });
   $('show-influences').addEventListener('change', event => { state.influences = event.target.checked; render(); });
   let betaTimer;
   $('bundle-strength').addEventListener('input', event => {
@@ -80,20 +82,33 @@ function syncControls() {
 // chart; choosing one goes to it. "Show all matches" keeps search-as-filter available.
 
 let searchOptions = [], activeOption = -1;
+// The dropdown has two columns: genres (instant, from the dataset) and artists (from
+// MusicBrainz, after a short pause in typing). Arrow keys move within a column, ←/→ switch.
+const ARTIST_DELAY = 450;
+let artistTimer = 0, artistSearch = null, artistState = { query: '', status: 'idle', results: [] };
 
 function initializeSearch() {
   const input = $('search'), list = $('search-results');
   input.addEventListener('input', () => {
     updateSearchList();
+    scheduleArtistSearch(input.value);
     if (!input.value.trim() && state.query) { state.query = ''; render(); }
   });
   input.addEventListener('keydown', event => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key) && !list.hidden && searchOptions.length) {
+      const current = searchOptions[activeOption], column = current?.column ?? 'genre';
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        if (!current) return;
+        const target = event.key === 'ArrowRight' ? 'artist' : 'genre', first = searchOptions.findIndex(o => o.column === target);
+        if (first >= 0 && target !== column) { event.preventDefault(); setActiveOption(first); }
+        return;
+      }
       event.preventDefault();
-      if (list.hidden) updateSearchList();
-      if (!searchOptions.length) return;
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActiveOption((activeOption + step + searchOptions.length) % searchOptions.length);
+      const indices = searchOptions.map((o, i) => o.column === column ? i : -1).filter(i => i >= 0);
+      const at = indices.indexOf(activeOption), step = event.key === 'ArrowDown' ? 1 : -1;
+      setActiveOption(indices[(at + step + indices.length) % indices.length]);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault(); updateSearchList();
     } else if (event.key === 'Enter') {
       event.preventDefault();
       if (!list.hidden && activeOption >= 0) chooseOption(searchOptions[activeOption]);
@@ -110,6 +125,26 @@ function initializeSearch() {
     const item = event.target.closest('[data-index]');
     if (item) chooseOption(searchOptions[Number(item.dataset.index)]);
   });
+}
+
+function scheduleArtistSearch(text) {
+  clearTimeout(artistTimer); artistSearch?.abort();
+  const q = text.trim();
+  if (q.length < 2) { artistState = { query: q, status: 'idle', results: [] }; return; }
+  artistState = { query: q, status: 'waiting', results: [] };
+  artistTimer = setTimeout(async () => {
+    const request = artistSearch = new AbortController();
+    artistState = { query: q, status: 'loading', results: [] }; updateSearchList();
+    try {
+      const results = await searchArtists(q, { signal: request.signal });
+      if (request.signal.aborted) return;
+      artistState = { query: q, status: 'done', results };
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      artistState = { query: q, status: error instanceof BusyError ? 'busy' : 'error', results: [] };
+    }
+    if ($('search').value.trim() === q) updateSearchList();
+  }, ARTIST_DELAY);
 }
 
 // Wrap the part of the name that matches the query (accent-insensitive) in <mark>.
@@ -133,29 +168,45 @@ function searchContext(g) {
 function updateSearchList() {
   const input = $('search'), list = $('search-results'), text = input.value;
   if (!text.trim()) { closeSearch(); return; }
+  const previous = searchOptions[activeOption];
   const { results, total } = searchGenres(model, text);
-  searchOptions = results.map(r => ({ type: 'genre', ...r }));
-  if (total > 1) searchOptions.push({ type: 'all', total });
-  list.replaceChildren(...searchOptions.map((option, i) => {
+  const genres = results.map(r => ({ type: 'genre', column: 'genre', ...r }));
+  if (total > 1) genres.push({ type: 'all', column: 'genre', total });
+  const artists = artistState.query === text.trim() ? artistState.results.map(a => ({ type: 'artist', column: 'artist', artist: a })) : [];
+  searchOptions = [...genres, ...artists];
+
+  const option = (o, i) => {
     const item = document.createElement('li');
     item.id = `search-option-${i}`; item.setAttribute('role', 'option'); item.dataset.index = i;
-    if (option.type === 'all') {
+    if (o.type === 'all') {
       item.className = 'search-all';
-      item.innerHTML = `Show all ${option.total} matches in the chart <span aria-hidden="true">↵</span>`;
+      item.innerHTML = `Show all ${o.total} matches in the chart <span aria-hidden="true">↵</span>`;
+    } else if (o.type === 'artist') {
+      const a = o.artist, info = [a.disambiguation, a.type, a.country].filter(Boolean).join(' · ');
+      item.innerHTML = `<span class="search-name search-artist">${highlightMatch(a.name, text)}</span><small>${escapeHtml(info || 'Artist')}</small>`;
     } else {
-      const g = option.genre, note = option.matchedOn === 'alias' ? `also “${highlightMatch(option.matched, text)}” · ` : option.matchedOn === 'origin' ? `from ${highlightMatch(option.matched, text)} · ` : '';
-      item.innerHTML = `<span class="search-name" style="--dot:${model.colorOf(g)}">${option.matchedOn === 'name' ? highlightMatch(g.name, text) : escapeHtml(g.name)}</span><small>${note}${escapeHtml(searchContext(g))}</small>`;
+      const g = o.genre, note = o.matchedOn === 'alias' ? `also “${highlightMatch(o.matched, text)}” · ` : o.matchedOn === 'origin' ? `from ${highlightMatch(o.matched, text)} · ` : '';
+      item.innerHTML = `<span class="search-name" style="--dot:${model.colorOf(g)}">${o.matchedOn === 'name' ? highlightMatch(g.name, text) : escapeHtml(g.name)}</span><small>${note}${escapeHtml(searchContext(g))}</small>`;
     }
     return item;
-  }));
-  if (!searchOptions.length) {
-    const empty = document.createElement('li');
-    empty.className = 'search-empty'; empty.setAttribute('aria-disabled', 'true');
-    empty.textContent = `No genre matches “${text.trim()}”`;
-    list.append(empty);
-  }
+  };
+  const note = textContent => { const li = document.createElement('li'); li.className = 'search-empty'; li.setAttribute('aria-disabled', 'true'); li.textContent = textContent; return li; };
+  const column = (title, id, items, empty) => {
+    const col = document.createElement('div');
+    col.className = 'search-col'; col.setAttribute('role', 'group'); col.setAttribute('aria-labelledby', id);
+    const head = document.createElement('div'); head.className = 'search-col-title'; head.id = id; head.textContent = title;
+    const ul = document.createElement('ul'); ul.append(...(items.length ? items : [note(empty)]));
+    col.append(head, ul);
+    return col;
+  };
+  const artistEmpty = { idle: 'Type 2 letters or more', waiting: 'Searching MusicBrainz…', loading: 'Searching MusicBrainz…', busy: 'MusicBrainz is busy, try again in a moment', error: 'MusicBrainz could not be reached', done: `No artist matches “${text.trim()}”` }[artistState.query === text.trim() ? artistState.status : 'waiting'];
+  list.replaceChildren(
+    column('Genres', 'search-genres-title', genres.map((o, i) => option(o, i)), `No genre matches “${text.trim()}”`),
+    column('Artists · MusicBrainz', 'search-artists-title', artists.map((o, i) => option(o, genres.length + i)), artistEmpty));
   list.hidden = false; input.setAttribute('aria-expanded', 'true');
-  setActiveOption(searchOptions.length ? 0 : -1);
+  // Keep the highlighted option when the artist column fills in.
+  const keep = previous ? searchOptions.findIndex(o => o.type === previous.type && (o.genre?.id ?? o.artist?.id ?? o.type) === (previous.genre?.id ?? previous.artist?.id ?? previous.type)) : -1;
+  setActiveOption(keep >= 0 ? keep : searchOptions.length ? 0 : -1);
 }
 
 function setActiveOption(index) {
@@ -173,12 +224,14 @@ function closeSearch() {
 
 function chooseOption(option) {
   if (option.type === 'all') return showAllMatches($('search').value);
+  if (option.type === 'artist') return showArtist(option.artist.id, option.artist.name);
   goToGenre(option.genre.id);
 }
 
 // Go to one genre: the drill-down centres it; the other views open its branch.
 function goToGenre(id) {
   const g = model.byId.get(id);
+  if (state.artist) { closeSearch(); $('search').value = ''; return leaveArtist(id); }
   closeSearch(); $('search').value = ''; state.query = '';
   if (!g.familyIds.some(f => state.families.has(f))) for (const f of g.familyIds) state.families.add(f);
   if (view.centerOnSelect) { walkTo(id); return; }                               // walks down the trail to it
@@ -330,7 +383,7 @@ async function walkTo(id) {
 const PANEL = { pan: 750, line: 420, outline: 650, left: 0.55, margin: 28 };
 const panel = { open: false, animating: false };
 let genreInfo = null;   // data/genre_info/genre_info.json, or null until loaded / if missing
-const panelWanted = () => view?.centerOnSelect && layout?.mode === 'focus' && !walk;
+const panelWanted = () => (view?.centerOnSelect && layout?.mode === 'focus' || layout?.mode === 'artist') && !walk && !flipping;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The part of the chart the drawing is fitted into: all of it, or left of the window.
 function chartArea() {
@@ -363,8 +416,10 @@ async function openPanel() {
 // Contents of the window for the centre genre; fades in after the outline is drawn.
 function fillPanel(animated) {
   const el = $('genre-panel'), id = state.selectedId;
-  if (!panel.open || !model.byId.has(id)) return;
-  renderGenrePanel(el, panelContent(model, genreInfo, id), { onTravel: travelTo });
+  if (!panel.open) return;
+  if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo });
+  else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id), { onTravel: travelTo });
+  else return;
   if (animated && !reducedMotion()) el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: 'ease-out' });
 }
 // The line and outline in container coordinates; animated draws them in order.
@@ -404,7 +459,55 @@ container.addEventListener('scroll', () => { if (panel.open && !panel.animating)
 
 // Clicks in the chart and on the trail travel with the same camera moves as a search
 // (one step for a neighbour, several for a breadcrumb further up); other views just select.
-function travelTo(id) { if (view.centerOnSelect && id !== state.selectedId) walkTo(id); else selectGenre(id); }
+function travelTo(id) {
+  if (state.artist) return leaveArtist(id);
+  if (view.centerOnSelect && id !== state.selectedId) walkTo(id); else selectGenre(id);
+}
+
+// ---------------------------------------------------------------- side B (artists)
+// Choosing an artist flips the record over: side B shows the artist's genre fingerprint.
+// Choosing a genre there (or "All genres", or Esc) flips back to side A and travels to it.
+const FLIP = { half: 280 };
+let flipping = false, artistSummary = null, artistRequest = null;
+async function flip(change) {
+  flipping = true; closePanel(); stopWalk();
+  // Each half turn also ends after a short timeout, so a page that draws no frames (a
+  // background tab) still flips instead of waiting for an animation that never runs.
+  const turn = (from, to, easing) => {
+    const animation = chart.animate([{ transform: `perspective(1600px) rotateY(${from}deg)` }, { transform: `perspective(1600px) rotateY(${to}deg)` }], { duration: FLIP.half, easing });
+    return Promise.race([done(animation), new Promise(resolve => setTimeout(resolve, FLIP.half + 400))]).then(() => animation.cancel());
+  };
+  const motion = !reducedMotion();
+  if (motion) { setSpinning(1); await turn(0, 90, 'cubic-bezier(.5,0,.9,.6)'); }
+  change();
+  if (motion) { await turn(-90, 0, 'cubic-bezier(.1,.4,.5,1)'); setSpinning(0); }
+  flipping = false;
+  if (panelWanted()) await openPanel();
+}
+async function showArtist(id, name) {
+  closeSearch(); $('search').value = '';
+  artistRequest?.abort(); const request = artistRequest = new AbortController();
+  $('graph-count').textContent = `Loading ${name ?? 'artist'} from MusicBrainz…`;
+  let artist;
+  try { artist = await loadArtist(id, { signal: request.signal }); }
+  catch (error) {
+    if (error.name === 'AbortError') return;
+    $('graph-count').textContent = error instanceof BusyError ? 'MusicBrainz is busy right now. Please try again in a moment.' : `Could not load the artist (${error.message}).`;
+    return;
+  }
+  artistSummary = null;
+  loadArtistSummary(artist.wikidata, { signal: request.signal }).then(summary => {
+    if (state.artist?.id !== artist.id || !summary) return;
+    artistSummary = summary;
+    if (panel.open && !panel.animating) fillPanel(false);
+  }).catch(() => {});
+  await flip(() => { state.artist = artist; state.selectedId = ''; state.query = ''; render(); });
+}
+async function leaveArtist(id = '') {
+  artistRequest?.abort();
+  await flip(() => { state.artist = null; artistSummary = null; state.selectedId = ''; render(); });
+  if (id) walkTo(id);
+}
 function finishWalk() { const target = walk?.target; stopWalk(); if (target) selectGenre(target); return !!target; }
 
 // Search as a filter: the drill-down shows a ring of all matches, the other views filter.
@@ -420,8 +523,8 @@ function render() {
   syncControls();
   const filters = { families: [...state.families], query: state.query, focusId: state.focusId, sharedOnly: state.sharedOnly, hideImplied: state.hideImplied, influenceNeighbours: state.view === 'bundling' && state.influences };
   graph = selectGraph(model, filters);
-  view = VIEWS[state.view];
-  layout = view.layout(graph, { direction: state.direction, model, beta: state.beta, influences: state.influences, center: state.selectedId, families: [...state.families], query: state.query });
+  view = state.artist ? artistView : VIEWS[state.view];   // side B replaces the chart while an artist is shown
+  layout = view.layout(graph, { direction: state.direction, model, beta: state.beta, influences: state.influences, center: state.selectedId, families: [...state.families], query: state.query, artist: state.artist });
   unconnected = selectUnconnected(model, filters);
   if (!isSelectable(state.selectedId)) state.selectedId = '';
   hoveredId = ''; $('tooltip').hidden = true;
@@ -488,6 +591,7 @@ function zoomAt(factor, x = container.clientWidth / 2, y = container.clientHeigh
 function isSelectable(id) { return !!id && (view.centerOnSelect ? model.byId.has(id) : layout.byId.has(id) || unconnected.some(g => g.id === id)); }
 
 function selectGenre(id, center = false) {
+  if (state.artist && !id) return leaveArtist('');   // Esc or "All genres" on side B
   stopWalk();
   state.selectedId = isSelectable(id) ? id : '';
   if (view.centerOnSelect) { if (state.selectedId) { state.query = ''; } render(); return; }
@@ -530,8 +634,13 @@ function updateUnconnectedList() {
 // Trail from "All genres" down the first subgenre path to the selected genre.
 function updateBreadcrumb() {
   const nav = $('breadcrumb');
-  nav.hidden = !view.centerOnSelect;
+  nav.hidden = !view.centerOnSelect && !state.artist;
   if (nav.hidden) return;
+  if (state.artist) {
+    nav.innerHTML = `<button data-id="">All genres</button><span aria-hidden="true">›</span><span aria-current="page">Side B: ${escapeHtml(state.artist.name)}</span>`;
+    nav.querySelector('button').addEventListener('click', () => leaveArtist(''));
+    return;
+  }
   const chain = [];
   for (let g = model.byId.get(state.selectedId); g; g = model.byId.get(g.subgenreOf[0])) chain.unshift(g);
   const crumb = (label, id, current) => current ? `<span aria-current="page">${escapeHtml(label)}</span>` : `<button data-id="${escapeHtml(id)}">${escapeHtml(label)}</button>`;

@@ -210,7 +210,12 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 /* Search dropdown (combobox) */
 .search-combo { position:relative; }
 .search-box input { width:220px; }
-.search-results { position:absolute; right:0; top:calc(100% + 6px); z-index:30; width:380px; max-height:400px; overflow:auto; margin:0; padding:5px; list-style:none; background:#172019; border:1px solid var(--line); border-radius:8px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.search-results { position:absolute; right:0; top:calc(100% + 6px); z-index:30; width:min(640px, 92vw); display:grid; grid-template-columns:1fr 1fr; align-items:start; max-height:400px; overflow:auto; margin:0; padding:5px; list-style:none; background:#172019; border:1px solid var(--line); border-radius:8px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.search-results[hidden] { display:none; }
+.search-results ul { list-style:none; margin:0; padding:0; }
+.search-col + .search-col { border-left:1px solid var(--line); padding-left:5px; margin-left:5px; }
+.search-col-title { font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--gold); padding:6px 10px 4px; }
+.search-artist::before { border-radius:2px !important; background:#d9d4c4 !important; }
 .search-results li { display:flex; flex-direction:column; gap:2px; padding:8px 10px; border-radius:6px; cursor:pointer; }
 .search-results li[aria-selected="true"] { background:#263424; }
 .search-name { color:#e5e4d4; font-size:13px; }
@@ -219,3 +224,15 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .search-results mark { background:none; color:var(--gold); font-weight:700; }
 .search-all { color:var(--gold); font-size:12px; border-top:1px solid var(--line); margin-top:4px; border-radius:0 0 6px 6px !important; }
 .search-empty { color:#8f9a86; font-size:12px; cursor:default !important; }
+
+/* Side B: artist fingerprint */
+.artist-scale { fill:none; stroke:#4b5745; stroke-dasharray:2 5; }
+.artist-scale-label { fill:#8f9a86; }
+.artist-family { font-weight:700; letter-spacing:.1em; }
+.artist-name { fill:#e5e4d4; font-family:Georgia,serif; paint-order:stroke; stroke:#111613; stroke-width:4px; }
+.artist-empty { fill:#8f9a86; font-size:13px; }
+.artist-node { cursor:pointer; transition:opacity .16s; }
+.artist-node .graph-label { paint-order:stroke; stroke:#111613; stroke-width:3px; }
+.gp-artist-genres { display:flex; flex-wrap:wrap; gap:5px; }
+.gp-artist-genres i { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--dot); margin-right:6px; }
+.gp-artist-genres span { color:#8f9a86; font-size:10.5px; margin-left:3px; }

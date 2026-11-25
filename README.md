@@ -105,6 +105,15 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   and link a clearly longer article in another language. Data: `data/genre_info` (built by
   `scripts/build_genre_info.py`, coverage in its STATS.md). Travelling on closes the window;
   it reopens on arrival. Timing: `PANEL` in `app.js`.
+- **Artists and side B**: the search dropdown has two columns, genres (from the dataset) and
+  artists (searched live on MusicBrainz after a short pause; ←/→ switch columns). Choosing an
+  artist flips the record over to side B: the artist's **genre fingerprint**. The record is cut
+  into slices, one per top-level genre family the artist is tagged with (coloured as on side
+  A); genres closer to the label have more MusicBrainz votes, and dot size repeats it. The
+  window on the right shows the artist's Wikipedia summary, facts, genres with vote counts and
+  a Spotify player. Clicking a genre (or "All genres", or Esc) flips back to side A and
+  travels there. MusicBrainz allows about one request per second; the app queues requests
+  and retries when it is busy. Code: `artist.js` (data), `artist-side.js` (side B).
 - **Shared genres only** (default) shows genres with more than one parent, with their
   full ancestry. Searching turns it off.
 - **Hide implied links** hides a link when a longer path already connects the same two

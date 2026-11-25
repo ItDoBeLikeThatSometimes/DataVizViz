@@ -15,13 +15,16 @@ let previous = new Map();   // id -> { dx, dy } relative to the centre, from the
 // A vinyl record under the rings: the disc reaches just past the outermost ring, grooves
 // are one repeating radial gradient, and the paper label inside the inner ring takes the
 // centre genre's family colour (kept faint so the labels on top stay readable).
-const VINYL = { disc: '#050605', groove: '#e5dfcd', edge: '#3d4838', blank: '#b5a47c' };
-function drawVinyl(defs, layout, model) {
+export const VINYL = { disc: '#050605', groove: '#e5dfcd', edge: '#3d4838', blank: '#b5a47c' };
+// layout.vinyl (optional) overrides the label: { color, labelR, print, hole } (used by side B).
+export function drawVinyl(defs, layout, model) {
   const { x: cx, y: cy } = layout.center, k = layout.emphasis ?? 1;
   const outerRing = Math.max(...layout.nodes.map(n => layout.radius[n.ring] ?? 0), layout.radius[1]);
   // The record spans everything drawn (labels included), as far as the fitted area allows.
-  const b = layout.bounds, R = Math.max(outerRing + 22 * k, b ? Math.min(b.width, b.height) / 2 - 2 : 0), labelR = layout.focus ? layout.radius[1] * 0.58 : Math.min(70, outerRing * 0.3);
-  const color = layout.focus ? model.colorOf(layout.focus) : VINYL.blank;
+  const side = layout.vinyl ?? {};
+  const b = layout.bounds, R = Math.max(outerRing + 22 * k, b ? Math.min(b.width, b.height) / 2 - 2 : 0);
+  const labelR = side.labelR ?? (layout.focus ? layout.radius[1] * 0.58 : Math.min(70, outerRing * 0.3));
+  const color = side.color ?? (layout.focus ? model.colorOf(layout.focus) : VINYL.blank);
   const grooves = svgElement('radialGradient', { id: 'vinyl-grooves', gradientUnits: 'userSpaceOnUse', cx, cy, r: 4.5 * k, spreadMethod: 'repeat' });
   for (const [offset, opacity] of [[0, 0], [0.35, 0.07], [0.65, 0], [1, 0]]) grooves.append(svgElement('stop', { offset, 'stop-color': VINYL.groove, 'stop-opacity': opacity }));
   const sheen = svgElement('linearGradient', { id: 'vinyl-sheen', x1: 0, y1: 0, x2: 1, y2: 1 });
@@ -42,7 +45,7 @@ function drawVinyl(defs, layout, model) {
   defs.append(svgElement('path', { id: 'vinyl-print-path', d: `M${cx - printR},${cy} a${printR},${printR} 0 1,1 ${2 * printR},0 a${printR},${printR} 0 1,1 ${-2 * printR},0` }));
   const family = layout.focus ? model.familyById.get(layout.focus.family)?.name ?? '' : 'All genres';
   const print = svgElement('text', { class: 'vinyl-print', fill: color, 'fill-opacity': 0.8, 'font-size': size, 'font-weight': 700, 'letter-spacing': size * 0.12 });
-  print.append(svgElement('textPath', { href: '#vinyl-print-path', startOffset: '0' }, `BRANCH ✦ 33⅓ RPM ✦ ${family.toUpperCase()} ✦ MUSICBRAINZ ✦ SIDE A`));
+  print.append(svgElement('textPath', { href: '#vinyl-print-path', startOffset: '0' }, side.print ?? `BRANCH ✦ 33⅓ RPM ✦ ${family.toUpperCase()} ✦ MUSICBRAINZ ✦ SIDE A`));
   const spin = svgElement('g', { class: 'vinyl-spin', transform: `rotate(${spinner.angle} ${cx} ${cy})`, 'data-cx': cx, 'data-cy': cy });
   spin.append(print);
   // Two short bright arcs on the rim, opposite each other: easy to follow while turning.
@@ -50,7 +53,7 @@ function drawVinyl(defs, layout, model) {
     return `M${cx + r * Math.cos(a)},${cy + r * Math.sin(a)} A${r},${r} 0 0,1 ${cx + r * Math.cos(b)},${cy + r * Math.sin(b)}`; };
   for (const from of [-60, 120]) spin.append(svgElement('path', { d: arc(from), fill: 'none', stroke: color, 'stroke-opacity': 0.85, 'stroke-width': Math.max(2, labelR * 0.05), 'stroke-linecap': 'round' }));
   g.append(spin);
-  if (!layout.focus) g.append(svgElement('circle', { cx, cy, r: 3.5, fill: '#111613', stroke: VINYL.edge }));   // spindle hole
+  if (side.hole ?? !layout.focus) g.append(svgElement('circle', { cx, cy, r: 3.5, fill: '#111613', stroke: VINYL.edge }));   // spindle hole
   return g;
 }
 
