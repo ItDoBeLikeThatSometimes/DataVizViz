@@ -79,7 +79,7 @@ export function renderGenrePanel(el, content, { onTravel }) {
           <span>${escapeHtml(a.name)}</span>
           ${a.musicbrainz ? `<a href="https://musicbrainz.org/artist/${escapeHtml(a.musicbrainz)}" target="_blank" rel="noopener" class="gp-small">MusicBrainz ↗</a>` : ''}</li>`).join('')}</ul>
         <div class="gp-player" hidden></div>
-        <p class="gp-credit">Artists whose genre on Wikidata is ${escapeHtml(c.name)}, best-known first. ▶ loads Spotify's player (Spotify's cookies apply; full tracks need a Spotify login, otherwise previews).</p></section>` : ''}
+        <p class="gp-credit">Musicians and bands tagged ${escapeHtml(c.name)} on Wikidata, genre specialists first. ▶ loads Spotify's player (Spotify's cookies apply; full tracks need a Spotify login, otherwise previews).</p></section>` : ''}
       <p class="gp-links">${[c.summary && `<a href="${escapeHtml(c.summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, c.wikidata && `<a href="${escapeHtml(c.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>
     </div>`;
 

@@ -12,17 +12,19 @@ Nothing here changes the taxonomy; this file only describes genres for the genre
     other         a clearly more in-depth article in another language, when the English text is
                   missing or short (by article length in bytes)
     image         Wikidata image (P18) with its Commons author and licence
-    artists       up to 5 artists whose Wikidata genre (P136) is this genre, most-linked first,
-                  with Spotify (P1902) and MusicBrainz (P434) artist IDs
+    artists       up to 5 artists whose Wikidata genre (P136) is this genre, specialists first
+                  (see step 6), with Spotify (P1902) and MusicBrainz (P434) artist IDs
 
 Responses are cached in data/genre_info/.cache (git-ignored), so a re-run only fetches
 what is missing. Delete the cache for a fresh snapshot.
 Run:  python scripts/build_genre_info.py
 """
+import collections
 import csv
 import datetime
 import hashlib
 import json
+import math
 import pathlib
 import re
 import sys
@@ -43,6 +45,7 @@ SPARQL = 'https://query.wikidata.org/sparql'
 # OTHER_MIN_BYTES and OTHER_FACTOR times the English one.
 ENGLISH_SHORT, OTHER_MIN_BYTES, OTHER_FACTOR = 8000, 4000, 2.0
 ARTISTS_PER_GENRE = 5
+CANDIDATES = 25   # best-scoring artists checked per genre before the music filter
 
 
 def fetch(url, data=None, tries=4):
@@ -107,6 +110,11 @@ def opening(extract, limit=1100):
         cut = text.rfind('. ', 0, limit)
         text = text[:cut + 1] if cut > 200 else text[:limit].rstrip() + '…'
     return text
+
+
+def subclasses(roots):
+    """Item IDs of the given classes and all their subclasses."""
+    return {qid(r['c']) for r in sparql(f'SELECT DISTINCT ?c WHERE {{ VALUES ?root {{ {roots} }} ?c wdt:P279* ?root }}')}
 
 
 def qid(uri):
@@ -242,10 +250,14 @@ def main():
     for g in info.values():
         g['image'] = credits.get(g['image']) if g['image'] else None
 
-    # 6. Representative artists: genre (P136) on the artist, ranked by Wikimedia site links.
+    # 6. Representative artists. Wikidata lists every genre anyone has added to an artist,
+    # so ranking by fame alone picks stars with a passing link to a genre (Rihanna for EDM).
+    # Instead an artist scores log(1 + Wikimedia site links) / sqrt(number of our genres the
+    # artist is tagged with): fame still counts, but specialists come first. Only musical
+    # groups and people whose first-listed occupation is a music occupation are kept (not
+    # actors who once released an album, nor record labels).
     # Many genres per query (IDs and link counts only; rock alone has over 10,000 artists);
-    # a batch that times out is split in half. Names, Spotify and MusicBrainz IDs then come
-    # from the Wikidata API.
+    # a batch that times out is split in half.
     def artist_rows(batch):
         values = ' '.join(f'wd:{q}' for q in batch)
         try:
@@ -263,17 +275,29 @@ def main():
         for r in artist_rows(batch):
             found.setdefault(items[qid(r['genre'])], {})[qid(r['artist'])] = int(r['links'])
         print(f'  artists: {min((i + 1) * 40, len(genre_ids))} of {len(genre_ids)} genres', file=sys.stderr)
-    ranked = {mbid: [a for a, _ in sorted(arts.items(), key=lambda x: (-x[1], x[0]))[:ARTISTS_PER_GENRE]] for mbid, arts in found.items()}
+    tagged = collections.Counter(a for arts in found.values() for a in arts)
+    score = lambda a, links: math.log1p(links) / math.sqrt(tagged[a])
+    candidates = {mbid: [a for a, _ in sorted(arts.items(), key=lambda x: (-score(*x), x[0]))[:CANDIDATES]] for mbid, arts in found.items()}
+    music = subclasses('wd:Q639669 wd:Q177220 wd:Q130857 wd:Q36834 wd:Q2252262 wd:Q183945 wd:Q753110 wd:Q158852')   # musician, singer, DJ, composer, rapper, producer, songwriter, conductor
+    groups = subclasses('wd:Q2088357 wd:Q215380')   # musical ensemble, musical group
     people = {}
-    for batch in chunks(sorted({a for ids in ranked.values() for a in ids}), 50):
+    for batch in chunks(sorted({a for ids in candidates.values() for a in ids}), 50):
         for q, e in entities(batch, 'labels|claims', 'en|mul').items():
-            claim = lambda p: next((c['mainsnak'].get('datavalue', {}).get('value') for c in e.get('claims', {}).get(p, []) if c['mainsnak'].get('datavalue')), None)
+            claims = e.get('claims', {})
+            values = lambda p: [c['mainsnak']['datavalue']['value'] for c in claims.get(p, []) if c['mainsnak'].get('datavalue')]
+            kinds = [v.get('id') for v in values('P31')]
+            jobs = [v.get('id') for v in values('P106')]
+            if 'Q5' in kinds:
+                if not jobs or jobs[0] not in music:
+                    continue
+            elif not any(k in groups for k in kinds):
+                continue
             labels = e.get('labels', {})
             name = (labels.get('en') or labels.get('mul') or {}).get('value')   # 'mul': the same in every language
             if name:   # an artist without a usable name is left out
-                people[q] = {'name': name, 'wikidata': q, 'spotify': claim('P1902'), 'musicbrainz': claim('P434')}
+                people[q] = {'name': name, 'wikidata': q, 'spotify': next(iter(values('P1902')), None), 'musicbrainz': next(iter(values('P434')), None)}
     for mbid, g in info.items():
-        g['artists'] = [people[a] for a in ranked.get(mbid, []) if a in people]
+        g['artists'] = [people[a] for a in candidates.get(mbid, []) if a in people][:ARTISTS_PER_GENRE]
 
     OUT.mkdir(parents=True, exist_ok=True)
     snapshot = datetime.date.today().isoformat()

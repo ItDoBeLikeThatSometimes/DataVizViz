@@ -19,7 +19,7 @@ Wikidata records on each genre item (property P8052).
 | `summary` `{ text, title, url, bytes }`: opening of the English Wikipedia article | Wikipedia API (TextExtracts) | CC BY-SA 4.0, credited in the window |
 | `other` `{ lang, title, url, bytes, englishBytes }`: a clearly more in-depth article in another language, only when the English text is limited (no English article, or one under 8,000 bytes) and the other article is at least 4,000 bytes and twice the English one | Wikipedia | link only |
 | `image` `{ file, thumb, page, author, license, licenseUrl }`: Wikidata image (P18) | Wikimedia Commons | per image, credited in the window |
-| `artists` `[{ name, wikidata, spotify, musicbrainz }]`: up to 5 artists whose Wikidata genre (P136) is this genre and who have a MusicBrainz ID, ranked by number of Wikimedia sitelinks | Wikidata | CC0 |
+| `artists` `[{ name, wikidata, spotify, musicbrainz }]`: up to 5 artists whose Wikidata genre (P136) is this genre and who have a MusicBrainz ID. Ranked by log(1 + Wikimedia sitelinks) / √(number of our genres the artist is tagged with), so specialists beat stars with a passing link to the genre; only musical groups and people whose first-listed occupation is a music occupation are kept | Wikidata | CC0 |
 
 The Spotify player in the window is loaded from `open.spotify.com` only when the user
 presses ▶ next to an artist with a Spotify artist ID (P1902).
