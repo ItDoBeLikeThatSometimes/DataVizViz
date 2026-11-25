@@ -26,11 +26,14 @@ h1 { font:400 clamp(40px,4.25vw,67px)/1.03 Georgia,'Times New Roman',serif; lett
 h1 em { color:#b9cbb0; font-weight:400; }
 .intro-copy { color:var(--muted); font-size:13px; line-height:1.8; max-width:465px; margin:0; }
 .intro-aside { width:330px; flex-shrink:0; padding-bottom:4px; }
-.mini-branches { width:185px; height:80px; margin:0 8px 25px auto; }
-.mini-branches svg { width:100%; height:100%; overflow:visible; }
-.mini-branches path { fill:none; stroke:var(--rock); stroke-width:1.5; }
-.mini-branches path:nth-child(2) { stroke:var(--hip); }.mini-branches path:nth-child(3) { stroke:var(--electronic); }
-.mini-branches circle { fill:var(--rock); }.mini-branches circle:nth-of-type(2){fill:var(--hip)}.mini-branches circle:nth-of-type(3){fill:var(--electronic)}
+.mini-record { width:84px; height:84px; margin:0 8px 22px auto; }
+.mini-record svg { width:100%; height:100%; overflow:visible; }
+.mini-disc { fill:#050605; stroke:#3d4838; stroke-width:1; }
+.mini-ring { fill:none; stroke:#4b5745; stroke-width:1; }
+.mini-label { fill:#f0bd7529; stroke:#f0bd7573; stroke-width:.8; }
+.mini-centre { fill:#f0bd75; }
+line.mini-in { stroke:#f0bd75; stroke-width:.8; opacity:.75; } circle.mini-in { fill:#111613; stroke:#f0bd75; stroke-width:1; }
+line.mini-out { stroke:#73d0c3; stroke-width:.8; opacity:.75; } circle.mini-out { fill:#111613; stroke:#73d0c3; stroke-width:1; }
 .dataset-stats { display:flex; gap:29px; }
 .dataset-stats div { display:flex; flex-direction:column; gap:8px; }
 .dataset-stats strong { font:32px Georgia,serif; font-weight:400; }
@@ -111,7 +114,7 @@ footer { display:flex; align-items:center; gap:22px; border-top:1px solid var(--
 .chart-guidance { margin:0 0 18px; color:#c6d0ba; font-size:14px; line-height:1.7; }
 .intro { padding-top:32px; padding-bottom:28px; }
 h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
-.mini-branches { height:55px; margin-bottom:15px; }
+.mini-record { width:60px; height:60px; margin-bottom:15px; }
 .explorer-toolbar { padding-top:19px; padding-bottom:19px; }
 .chart-heading { font-size:12px; letter-spacing:1px; }
 .graph-count { font-size:12px; }.family-pill,.search-box input { font-size:13px; }

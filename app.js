@@ -535,7 +535,7 @@ async function start() {
     const drawn = model.genres.filter(g => g.connected).length;
     $('total-stat').textContent = model.genres.length.toLocaleString();
     $('link-stat').textContent = model.links.length.toLocaleString();
-    $('origin-stat').textContent = new Set(model.genres.flatMap(g => g.origins)).size.toLocaleString();
+    $('influence-stat').textContent = model.genres.reduce((n, g) => n + g.influencedBy.length, 0).toLocaleString();
     $('dataset-status').textContent = `${model.genres.length.toLocaleString()} genres (${drawn.toLocaleString()} connected) · ${model.links.length.toLocaleString()} subgenre and fusion links · ${model.families.filter(f => f.id !== NO_PARENT_FAMILY).length} top-level genres with subgenres`;
     $('download-genres').href = DATA_FILES.genres; $('download-relations').href = DATA_FILES.relations;
     initializeControls();
