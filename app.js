@@ -220,9 +220,12 @@ function moveCamera(from, to, ms, easing) {
 const dotRadius = id => Number(world.querySelector(`.radial-node[data-id="${CSS.escape(id)}"] .node-dot`)?.getAttribute('r') || 0);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Fade every node and link that `keep` rejects.
+// Reads every start value before starting any animation: reading a computed style right
+// after starting an animation forces a full style recalculation, once per element.
 function fadeMarks(keep, opacity, ms) {
-  return Promise.all([...world.querySelectorAll('.radial-node, .radial-edge')].filter(el => !keep(el))
-    .map(el => done(el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity }], { duration: ms, fill: 'forwards' }))));
+  const marks = [...world.querySelectorAll('.radial-node, .radial-edge')].filter(el => !keep(el));
+  const from = marks.map(el => getComputedStyle(el).opacity);
+  return Promise.all(marks.map((el, i) => done(el.animate([{ opacity: from[i] }, { opacity }], { duration: ms, fill: 'forwards' }))));
 }
 
 async function walkTo(id) {
@@ -257,15 +260,22 @@ async function walkTo(id) {
   // Up: fold the neighbours into the centre, then zoom out of it inside the level above.
   const goUp = async (nextId, here) => {
     const c = layout.center, centreScreen = here ? dotRadius(here) * scale : 0;
-    const folds = [...world.querySelectorAll('.radial-node')].filter(el => el.dataset.id !== here).map(el =>
-      done(el.animate([{ transform: getComputedStyle(el).transform, opacity: 1 }, { transform: `translate(${c.x}px, ${c.y}px)`, opacity: 0 }], { duration: WALK.fold, easing: EASE.in, fill: 'forwards' })));
-    await Promise.all([...folds, fadeMarks(el => el.classList.contains('radial-node'), 0, WALK.fold * .6)]);
+    const folding = [...world.querySelectorAll('.radial-node')].filter(el => el.dataset.id !== here);
+    const from = folding.map(el => getComputedStyle(el).transform);   // all reads first (see fadeMarks)
+    const edges = fadeMarks(el => el.classList.contains('radial-node'), 0, WALK.fold * .6);
+    const folds = folding.map((el, i) => done(el.animate([{ transform: from[i], opacity: 1 }, { transform: `translate(${c.x}px, ${c.y}px)`, opacity: 0 }], { duration: WALK.fold, easing: EASE.in, fill: 'forwards' })));
+    world.querySelector(`.radial-node[data-id="${CSS.escape(here)}"] .graph-label`)?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.fold, fill: 'forwards' });
+    await Promise.all([...folds, edges]);
     if (walk !== w) return;
     draw(nextId, { keep: here, mode: 'appear' });
     const old = here && layout.byId.get(here), r = here ? dotRadius(here) : 0;
     const start = old && r ? camera(centreScreen / r, old.x, old.y) : camera(scale * 1.8, layout.center.x, layout.center.y);
-    const zoom = moveCamera(start, fitted(), WALK.zoomOut, EASE.out);
-    await done(zoom); zoom.cancel();
+    // Labels stay hidden while the scale changes (re-rendering every label's text at a new
+    // size each frame is what made this stutter) and fade in as the camera settles.
+    world.classList.add('labels-hidden');
+    const zoom = moveCamera(start, fitted(), WALK.zoomOut, EASE.out), shown = world;
+    setTimeout(() => shown.classList.remove('labels-hidden'), WALK.zoomOut * 0.6);
+    await done(zoom); zoom.cancel(); shown.classList.remove('labels-hidden');
   };
 
   for (const [i, nextId] of steps.entries()) {
