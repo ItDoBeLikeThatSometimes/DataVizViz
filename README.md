@@ -96,6 +96,10 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   clicking anything stops the walk; with reduced motion turned on it jumps straight there.
   Clicking a genre in the chart or a step of the trail above it travels the same way (one
   step for a neighbour, several for an ancestor further up). Timing: `WALK` in `app.js`.
+- **Genre window** (drill-down): when the view comes to rest on a genre, the record pans to
+  the left and a line is drawn from the centre genre (45° up, then across) that opens into
+  the outline of a window on the right, which will hold information about the genre.
+  Travelling on closes it; it reopens on arrival. Timing: `PANEL` in `app.js`.
 - **Shared genres only** (default) shows genres with more than one parent, with their
   full ancestry. Searching turns it off.
 - **Hide implied links** hides a link when a longer path already connects the same two

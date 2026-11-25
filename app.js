@@ -269,6 +269,7 @@ async function walkTo(id) {
   const steps = navigationPath(model, state.query.trim() ? '' : state.selectedId, id);
   if (!steps.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return selectGenre(id);
   const w = walk = { target: id };
+  closePanel();
   const draw = (nextId, entry) => { radialView.entry = entry; state.selectedId = nextId; state.query = ''; render(); };
 
   // Down: pan, then zoom into the next genre until its dot matches the coming centre dot.
@@ -318,8 +319,70 @@ async function walkTo(id) {
     setSpinning(up ? -1 : 1);   // the record turns back when zooming out
     await (up ? goUp : goDown)(nextId, here);
   }
-  if (walk === w) { walk = null; setSpinning(false); }
+  if (walk === w) { walk = null; setSpinning(false); if (panelWanted()) await openPanel(); }
 }
+// ---------------------------------------------------------------- genre panel
+// When the drill-down comes to rest on a genre, the camera pans so the record sits on the
+// left, then a line is drawn from the centre genre: 45° up to the right, then straight
+// across to the window, where it splits up and down to draw the window's outline. The
+// window (#genre-panel) will hold information about the genre.
+const PANEL = { pan: 750, line: 420, outline: 650, left: 0.55, margin: 28 };
+const panel = { open: false, animating: false };
+const panelWanted = () => view?.centerOnSelect && layout?.mode === 'focus' && !walk;
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// The part of the chart the drawing is fitted into: all of it, or left of the window.
+function chartArea() {
+  return panel.open ? { x: 0, width: panelRect().x0 - 12 } : { x: 0, width: container.clientWidth };
+}
+function panelRect() {   // in container coordinates
+  const W = container.clientWidth, H = container.clientHeight, m = PANEL.margin;
+  return { x0: Math.round(W * PANEL.left), x1: W - m, y0: m, y1: H - m };
+}
+function closePanel() {
+  panel.open = false; panel.animating = false;
+  $('callout').replaceChildren(); $('genre-panel').hidden = true;
+}
+// Pan from the centred view to the left area, then draw the line and the outline.
+async function openPanel() {
+  const from = fitted();
+  panel.animating = !reducedMotion();   // set first: resetView would draw the finished outline
+  panel.open = true; resetView();      // fits into the left area and sets the end camera
+  if (!panel.animating) return drawCallout(false);
+  const pan = moveCamera(from, fitted(), PANEL.pan, 'cubic-bezier(.7,0,.3,1)');
+  await done(pan); pan.cancel();
+  if (!panel.open) return;
+  await drawCallout(true);
+  panel.animating = false;
+}
+// The line and outline in container coordinates; animated draws them in order.
+function drawCallout(animated) {
+  const svg = $('callout'), box = $('genre-panel'), r = panelRect();
+  for (const el of [svg, box]) Object.assign(el.style, { left: `${container.offsetLeft}px`, top: `${container.offsetTop}px` });
+  Object.assign(svg.style, { width: `${container.clientWidth}px`, height: `${container.clientHeight}px` });
+  Object.assign(box.style, { left: `${container.offsetLeft + r.x0}px`, top: `${container.offsetTop + r.y0}px`, width: `${r.x1 - r.x0}px`, height: `${r.y1 - r.y0}px` });
+  box.hidden = false;
+  // Centre genre on screen.
+  const cx = viewOffset.x + layout.center.x * scale - container.scrollLeft, cy = viewOffset.y + layout.center.y * scale - container.scrollTop;
+  const rise = Math.max(0, Math.min(r.x0 - cx - 40, cy - r.y0 - 40, container.clientHeight * 0.16));
+  const joinY = cy - rise, mid = (r.y0 + r.y1) / 2;
+  const paths = [
+    `M${cx},${cy} L${cx + rise},${joinY} L${r.x0},${joinY}`,                  // from the genre to the window
+    `M${r.x0},${joinY} V${r.y0} H${r.x1} V${mid}`,                             // up, across the top, half down
+    `M${r.x0},${joinY} V${r.y1} H${r.x1} V${mid}`,                             // down, across the bottom, half up
+  ].map(d => svgElement('path', { d }));
+  svg.replaceChildren(...paths);
+  if (!animated) return Promise.resolve();
+  const draw = (path, ms, easing, delay = 0) => {
+    const length = path.getTotalLength();
+    path.style.strokeDasharray = `${length}`;
+    return done(path.animate([{ strokeDashoffset: length }, { strokeDashoffset: 0 }], { duration: ms, delay, easing, fill: 'backwards' }));
+  };
+  return Promise.all([draw(paths[0], PANEL.line, 'cubic-bezier(.4,0,.6,1)'),
+    draw(paths[1], PANEL.outline, 'cubic-bezier(.3,0,.3,1)', PANEL.line), draw(paths[2], PANEL.outline, 'cubic-bezier(.3,0,.3,1)', PANEL.line)]);
+}
+window.addEventListener('resize', () => { if (panel.open && layout) resetView(); });
+container.addEventListener('scroll', () => { if (panel.open && !panel.animating) drawCallout(false); });
+
 // Clicks in the chart and on the trail travel with the same camera moves as a search
 // (one step for a neighbour, several for a breadcrumb further up); other views just select.
 function travelTo(id) { if (view.centerOnSelect && id !== state.selectedId) walkTo(id); else selectGenre(id); }
@@ -357,6 +420,7 @@ function render() {
   $('data-note-text').innerHTML = view.note(graph, layout, state);
   $('connection-legend').innerHTML = view.legend; $('chart-title').textContent = view.title;
 
+  panel.open = panelWanted(); if (!panel.open) closePanel();
   drawChart(); updateBreadcrumb(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); resetView();
 }
 
@@ -375,15 +439,17 @@ function applyTransform() {
   if (!world) return;
   // Views may report the bounds of what they actually draw; otherwise use the full layout.
   const box = bounds();
-  viewOffset = { x: Math.max(16, (container.clientWidth - box.width * scale) / 2) - box.x * scale, y: Math.max(16, (container.clientHeight - box.height * scale) / 2) - box.y * scale };
+  const area = chartArea();
+  viewOffset = { x: area.x + Math.max(16, (area.width - box.width * scale) / 2) - box.x * scale, y: Math.max(16, (container.clientHeight - box.height * scale) / 2) - box.y * scale };
   world.setAttribute('transform', `translate(${viewOffset.x},${viewOffset.y}) scale(${scale})`);
   chart.style.width = `${Math.max(container.clientWidth - 2, box.width * scale + 32)}px`;
   chart.style.height = `${Math.max(container.clientHeight - 2, box.height * scale + 32)}px`;
   $('zoom-value').textContent = `${Math.round(scale * 100)}%`;
   view.highlight(world, layout, hoveredId || state.selectedId);
+  if (panel.open && !panel.animating) drawCallout(false);
 }
 const bounds = () => layout.bounds ?? { x: 0, y: 0, width: layout.width, height: layout.height };
-const fitScale = (box = bounds()) => view.fit ? clampScale(Math.min(view.maxFit ?? 1, (container.clientWidth - 32) / box.width, (container.clientHeight - 32) / box.height)) : 1;
+const fitScale = (box = bounds()) => view.fit ? clampScale(Math.min(view.maxFit ?? 1, (chartArea().width - 32) / box.width, (container.clientHeight - 32) / box.height)) : 1;
 function resetView() {
   scale = fitScale();
   applyTransform(); container.scrollTop = 0; container.scrollLeft = 0;

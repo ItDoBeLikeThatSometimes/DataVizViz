@@ -154,6 +154,11 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .breadcrumb [aria-current] { color:#e5e4d4; font-weight:700; }
 .radial-node { transition: transform .65s cubic-bezier(.2,.75,.2,1), opacity .45s ease; }
 .radial-node .graph-label { paint-order:stroke; stroke:#111613; stroke-width:3px; }
+/* Genre panel: once the drill-down rests on a genre, the record moves left and a line
+   drawn from the centre genre opens a window on the right (contents to come). */
+.callout { position:absolute; pointer-events:none; overflow:visible; }
+.callout path { fill:none; stroke:#e5dfcd; stroke-width:2; stroke-linecap:butt; stroke-linejoin:miter; }
+.genre-panel { position:absolute; box-sizing:border-box; padding:22px 24px; color:var(--paper); }
 .chart-container.camera-moving { overflow:hidden; }   /* the scaled chart must not add scrollbars */
 .chart-container.camera-moving svg { outline:none; }   /* a scaled focus outline would cross the chart */
 .radial-still .radial-edge, .radial-still .vinyl { animation:none; }   /* drawn at once for the GPU zoom-out */
