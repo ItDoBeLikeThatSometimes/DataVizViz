@@ -21,5 +21,12 @@ Wikidata records on each genre item (property P8052).
 | `image` `{ file, thumb, page, author, license, licenseUrl }`: Wikidata image (P18) | Wikimedia Commons | per image, credited in the window |
 | `artists` `[{ name, wikidata, spotify, musicbrainz }]`: up to 5 artists whose Wikidata genre (P136) is this genre and who have a MusicBrainz ID. Ranked by log(1 + Wikimedia sitelinks) / √(number of our genres the artist is tagged with), so specialists beat stars with a passing link to the genre; only musical groups and people whose first-listed occupation is a music occupation are kept | Wikidata | CC0 |
 
+**Licence of this file.** The `summary.text` fields are shortened excerpts of Wikipedia
+articles and remain under CC BY-SA 4.0 (attribution: the article title and URL stored with
+each excerpt); any reuse of them must keep that licence and credit. Everything else in the
+file comes from Wikidata (CC0) or is a link. Image files are not copied: the window loads
+them from Wikimedia Commons and shows each one's author and licence. The build identifies
+itself to Wikimedia with a User-Agent naming this repository, as Wikimedia's policy asks.
+
 The Spotify player in the window is loaded from `open.spotify.com` only when the user
 presses ▶ next to an artist with a Spotify artist ID (P1902).

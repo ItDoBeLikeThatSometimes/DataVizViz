@@ -13,3 +13,4 @@ Fetched 2026-11-25 from Wikidata, Wikipedia and Wikimedia Commons for the 2227 M
 - At least one artist: 1255 (56%)
 - At least three artists: 910 (41%)
 - At least one artist with a Spotify ID: 1032 (46%)
+- Notable artists linked from the Wikipedia article: 1186 (53%) (5 or more: 868 (39%))

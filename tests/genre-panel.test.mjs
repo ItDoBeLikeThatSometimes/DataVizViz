@@ -39,3 +39,11 @@ test('a more in-depth article in another language is named in English', () => {
 test('a missing information file is not an error', async () => {
   assert.equal(await loadGenreInfo(() => Promise.reject(new Error('404'))), null);
 });
+
+test('artists linked from the Wikipedia article are listed separately from the top five', () => {
+  const g = id('dubstep');
+  const c = panelContent(model, { genres: { [g]: { artists: [{ name: 'Skream' }], notable: [{ name: 'Skrillex', lead: true }], countries: [] } } }, g);
+  assert.deepEqual(c.artists.map(a => a.name), ['Skream']);
+  assert.deepEqual(c.notable.map(a => [a.name, a.lead]), [['Skrillex', true]]);
+  assert.deepEqual(panelContent(model, null, g).notable, []);
+});

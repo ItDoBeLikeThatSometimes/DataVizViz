@@ -14,6 +14,7 @@ Nothing here changes the taxonomy; this file only describes genres for the genre
     image         Wikidata image (P18) with its Commons author and licence
     artists       up to 5 artists whose Wikidata genre (P136) is this genre, specialists first
                   (see step 6), with Spotify (P1902) and MusicBrainz (P434) artist IDs
+    notable       up to 15 more artists linked from the genre's English Wikipedia article (step 7)
 
 Responses are cached in data/genre_info/.cache (git-ignored), so a re-run only fetches
 what is missing. Delete the cache for a fresh snapshot.
@@ -37,7 +38,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GENRES = ROOT / 'data' / 'musicbrainz' / 'genres.csv'
 OUT = ROOT / 'data' / 'genre_info'
 CACHE = OUT / '.cache'
-AGENT = 'genre-atlas-build/1.0 (data visualisation course project)'
+# Wikimedia's User-Agent policy asks automated clients for a way to reach the operator.
+AGENT = 'BranchGenreAtlas/1.0 (https://github.com/ItDoBeLikeThatSometimes/DataVizViz; data visualisation course project) python-urllib'
 SPARQL = 'https://query.wikidata.org/sparql'
 
 # Another language's article is linked when the English text is limited (no article, or
@@ -45,16 +47,25 @@ SPARQL = 'https://query.wikidata.org/sparql'
 # OTHER_MIN_BYTES and OTHER_FACTOR times the English one.
 ENGLISH_SHORT, OTHER_MIN_BYTES, OTHER_FACTOR = 8000, 4000, 2.0
 ARTISTS_PER_GENRE = 5
+NOTABLE_PER_GENRE = 15   # artists linked from the genre's Wikipedia article
 CANDIDATES = 25   # best-scoring artists checked per genre before the music filter
 
 
-def fetch(url, data=None, tries=4):
-    """GET (or POST form data) with caching, retries and polite back-off."""
+PAUSE = 0.6   # seconds between network requests: Wikimedia answers 429 when clients go faster
+_last_request = [0.0]
+
+
+def fetch(url, data=None, tries=8):
+    """GET (or POST form data) with caching, pacing, retries and polite back-off.
+    A 429 (too many requests) waits as long as the server asks and does not use up a try."""
     key = hashlib.sha1((url + (data or '')).encode()).hexdigest()
     path = CACHE / key[:2] / key
     if path.exists():
         return path.read_text(encoding='utf-8')
-    for attempt in range(tries):
+    attempt = 0
+    while attempt < tries:
+        time.sleep(max(0.0, _last_request[0] + PAUSE - time.time()))
+        _last_request[0] = time.time()
         try:
             req = urllib.request.Request(url, data=data.encode() if data else None, headers={
                 'User-Agent': AGENT, 'Accept': 'application/json, application/sparql-results+json'})
@@ -66,10 +77,15 @@ def fetch(url, data=None, tries=4):
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
-            wait = int(e.headers.get('Retry-After') or 0) or 2 ** attempt * 3
+            if e.code == 429:   # rate limited: wait as asked, then try again
+                time.sleep(int(e.headers.get('Retry-After') or 10) + 1)
+                continue
+            wait = 2 ** attempt * 3
         except (urllib.error.URLError, TimeoutError):
             wait = 2 ** attempt * 3
-        time.sleep(wait)
+        attempt += 1
+        if attempt < tries:
+            time.sleep(wait)
     raise SystemExit(f'Giving up on {url}')
 
 
@@ -280,24 +296,75 @@ def main():
     candidates = {mbid: [a for a, _ in sorted(arts.items(), key=lambda x: (-score(*x), x[0]))[:CANDIDATES]] for mbid, arts in found.items()}
     music = subclasses('wd:Q639669 wd:Q177220 wd:Q130857 wd:Q36834 wd:Q2252262 wd:Q183945 wd:Q753110 wd:Q158852')   # musician, singer, DJ, composer, rapper, producer, songwriter, conductor
     groups = subclasses('wd:Q2088357 wd:Q215380')   # musical ensemble, musical group
-    people = {}
-    for batch in chunks(sorted({a for ids in candidates.values() for a in ids}), 50):
-        for q, e in entities(batch, 'labels|claims', 'en|mul').items():
-            claims = e.get('claims', {})
-            values = lambda p: [c['mainsnak']['datavalue']['value'] for c in claims.get(p, []) if c['mainsnak'].get('datavalue')]
-            kinds = [v.get('id') for v in values('P31')]
-            jobs = [v.get('id') for v in values('P106')]
-            if 'Q5' in kinds:
-                if not jobs or jobs[0] not in music:
+    people = {}   # artists that pass the music filter, by Wikidata ID
+    def load_people(ids):
+        for batch in chunks(sorted(set(ids) - set(people) - checked), 50):
+            checked.update(batch)
+            for q, e in entities(batch, 'labels|claims', 'en|mul').items():
+                claims = e.get('claims', {})
+                values = lambda p: [c['mainsnak']['datavalue']['value'] for c in claims.get(p, []) if c['mainsnak'].get('datavalue')]
+                kinds = [v.get('id') for v in values('P31')]
+                jobs = [v.get('id') for v in values('P106')]
+                if 'Q5' in kinds:
+                    if not jobs or jobs[0] not in music:
+                        continue
+                elif not any(k in groups for k in kinds):
                     continue
-            elif not any(k in groups for k in kinds):
-                continue
-            labels = e.get('labels', {})
-            name = (labels.get('en') or labels.get('mul') or {}).get('value')   # 'mul': the same in every language
-            if name:   # an artist without a usable name is left out
-                people[q] = {'name': name, 'wikidata': q, 'spotify': next(iter(values('P1902')), None), 'musicbrainz': next(iter(values('P434')), None)}
+                labels = e.get('labels', {})
+                name = (labels.get('en') or labels.get('mul') or {}).get('value')   # 'mul': the same in every language
+                if name:   # an artist without a usable name is left out
+                    people[q] = {'name': name, 'wikidata': q, 'spotify': next(iter(values('P1902')), None), 'musicbrainz': next(iter(values('P434')), None)}
+    checked = set()
+    load_people(a for ids in candidates.values() for a in ids)
     for mbid, g in info.items():
         g['artists'] = [people[a] for a in candidates.get(mbid, []) if a in people][:ARTISTS_PER_GENRE]
+
+    # 7. Notable artists: those the genre's English Wikipedia article links to. This catches
+    # big names the specialist ranking above leaves out (Skrillex for dubstep is tagged with
+    # eight genres). A linked page counts as an artist when it is one of the artists known
+    # from step 6 (tagged with any of our genres on Wikidata, with a MusicBrainz ID) and
+    # passes the same music filter. Order: linked from the introduction (where pioneers and
+    # popularisers are named), then tagged with this genre, then fame.
+    fame = {}
+    for arts in found.values():
+        fame.update(arts)
+    def article_links(title):
+        """Wikidata IDs of the article's links, and of the links in its introduction."""
+        title_qid, cont = {}, {}
+        while True:
+            data = json.loads(fetch('https://en.wikipedia.org/w/api.php?' + urllib.parse.urlencode({
+                'action': 'query', 'generator': 'links', 'titles': title, 'gplnamespace': 0, 'gpllimit': 'max',
+                'prop': 'pageprops', 'ppprop': 'wikibase_item', 'redirects': 1, 'format': 'json', 'formatversion': 2, **cont})))
+            query = data.get('query', {})
+            for page in query.get('pages', []):
+                q = page.get('pageprops', {}).get('wikibase_item')
+                if q:
+                    title_qid[page['title']] = q
+            for r in query.get('redirects', []):
+                if r['to'] in title_qid:
+                    title_qid[r['from']] = title_qid[r['to']]
+            if 'continue' not in data:
+                break
+            cont = data['continue']
+        for r in query.get('redirects', []):   # redirects listed before their targets were seen
+            if r['to'] in title_qid:
+                title_qid.setdefault(r['from'], title_qid[r['to']])
+        text = fetch('https://en.wikipedia.org/w/api.php?' + urllib.parse.urlencode({
+            'action': 'parse', 'page': title, 'section': 0, 'prop': 'links', 'redirects': 1, 'format': 'json', 'formatversion': 2}))
+        lead = {title_qid[l['title']] for l in json.loads(text or '{}').get('parse', {}).get('links', []) if l['title'] in title_qid}
+        return set(title_qid.values()), lead
+    with_article = [(m, g) for m, g in info.items() if g.get('summary')]
+    for i, (mbid, g) in enumerate(with_article):
+        linked, lead = article_links(g['summary']['title'])
+        artists_here = [a for a in linked if a in fame]
+        load_people(artists_here)
+        own = set(found.get(mbid, {}))
+        shown = {a['wikidata'] for a in g['artists']}
+        order = sorted((a for a in artists_here if a in people and a not in shown),
+                       key=lambda a: (a not in lead, a not in own, -fame[a], people[a]['name']))
+        g['notable'] = [{**people[a], 'lead': a in lead} for a in order[:NOTABLE_PER_GENRE]]
+        if i % 100 == 0:
+            print(f'  notable: {i} of {len(with_article)} articles', file=sys.stderr)
 
     OUT.mkdir(parents=True, exist_ok=True)
     snapshot = datetime.date.today().isoformat()
@@ -325,7 +392,8 @@ def statistics(mbids, info, snapshot):
         f'- Image with credit: {pct(count(lambda g: g["image"]))}',
         f'- At least one artist: {pct(count(lambda g: g["artists"]))}',
         f'- At least three artists: {pct(count(lambda g: len(g["artists"]) >= 3))}',
-        f'- At least one artist with a Spotify ID: {pct(count(lambda g: any(a["spotify"] for a in g["artists"])))}', '',
+        f'- At least one artist with a Spotify ID: {pct(count(lambda g: any(a["spotify"] for a in g["artists"])))}',
+        f'- Notable artists linked from the Wikipedia article: {pct(count(lambda g: g.get("notable")))} (5 or more: {pct(count(lambda g: len(g.get("notable", [])) >= 5))})', '',
     ])
 
 
