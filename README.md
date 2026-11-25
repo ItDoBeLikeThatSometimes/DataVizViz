@@ -68,8 +68,14 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
 - **Main genres:** each top-level genre that has subgenres forms a group (114), plus
   *No subgenre parent* for genres that only have fusion links. A fusion genre belongs
   to every group it combines. Toggle groups, or use **All / Clear**.
-- **Search** matches names, aliases and origin areas, ignoring accents (kaseko finds
-  kasékò). All ancestors of a match stay visible as context.
+- **Search** is a type-ahead dropdown (combobox): typing lists matching genres without
+  changing the chart, ranked exact match → name starts with → a word starts with → name
+  contains, then aliases and origin areas (accents ignored; "kaseko" finds kasékò, "rnb"
+  finds R&B through its alias). Each suggestion shows where the genre sits ("Electronic ›
+  EDM"). Choose one with the arrow keys and Enter, or click: the drill-down centres it, the
+  other views open its branch. The last option, **Show all N matches in the chart**, uses
+  the search as a filter instead (a ring of matches in the drill-down). Escape closes the
+  list, then clears the search.
 - **Shared genres only** (default) shows genres with more than one parent, with their
   full ancestry. Searching turns it off.
 - **Hide implied links** hides a link when a longer path already connects the same two

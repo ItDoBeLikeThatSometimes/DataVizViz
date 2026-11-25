@@ -1,5 +1,5 @@
-import { loadGenreModel, LINK_LABEL, DATA_FILES, NO_PARENT_FAMILY } from './genres.js';
-import { selectGraph, selectUnconnected } from './graph.js';
+import { loadGenreModel, LINK_LABEL, DATA_FILES, NO_PARENT_FAMILY, normalizeText } from './genres.js';
+import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
 import { sugiyamaView, svgElement } from './sugiyama-view.js';
 import { bundlingView } from './bundling-view.js';
 import { radialView } from './radial-view.js';
@@ -31,11 +31,7 @@ function initializeControls() {
   }
   $('select-all-families').addEventListener('click', () => { state.families = defaults().families; state.focusId = ''; render(); });
   $('clear-families').addEventListener('click', () => { state.families.clear(); state.focusId = ''; render(); });
-  $('search').addEventListener('input', event => {
-    state.query = event.target.value;
-    if (state.query.trim()) { state.sharedOnly = false; if (view.centerOnSelect) state.selectedId = ''; }
-    clearTimeout(searchTimer); searchTimer = setTimeout(render, 160);
-  });
+  initializeSearch();
   $('clear-search').addEventListener('click', () => { clearTimeout(searchTimer); state.query = ''; state.focusId = ''; if (!state.families.size) state.families = defaults().families; render(); });
   $('clear-focus').addEventListener('click', () => { state.focusId = ''; render(); });
   $('reset').addEventListener('click', () => { clearTimeout(searchTimer); state = { ...defaults(), view: state.view }; render(); });
@@ -62,7 +58,7 @@ function initializeControls() {
 }
 
 function syncControls() {
-  $('search').value = state.query;
+  if (document.activeElement !== $('search')) $('search').value = state.query;
   $('shared-only').checked = state.sharedOnly; $('hide-implied').checked = state.hideImplied; $('layer-direction').value = state.direction;
   $('view-select').value = state.view; $('show-influences').checked = state.influences;
   $('bundle-strength').value = state.beta; $('bundle-strength-value').textContent = state.beta.toFixed(2);
@@ -73,6 +69,124 @@ function syncControls() {
   $('clear-families').disabled = !state.families.size;
   $('focus-status').hidden = $('clear-focus').hidden = !state.focusId;
   $('focus-status').textContent = state.focusId ? `Branch: ${model.byId.get(state.focusId).name}` : '';
+}
+
+// ---------------------------------------------------------------- search dropdown
+// Type-ahead lookup (combobox pattern): typing lists matching genres without touching the
+// chart; choosing one goes to it. "Show all matches" keeps search-as-filter available.
+
+let searchOptions = [], activeOption = -1;
+
+function initializeSearch() {
+  const input = $('search'), list = $('search-results');
+  input.addEventListener('input', () => {
+    updateSearchList();
+    if (!input.value.trim() && state.query) { state.query = ''; render(); }
+  });
+  input.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (list.hidden) updateSearchList();
+      if (!searchOptions.length) return;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      setActiveOption((activeOption + step + searchOptions.length) % searchOptions.length);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (!list.hidden && activeOption >= 0) chooseOption(searchOptions[activeOption]);
+      else if (input.value.trim()) showAllMatches(input.value);
+    } else if (event.key === 'Escape') {
+      if (!list.hidden) closeSearch();
+      else if (input.value) { input.value = ''; if (state.query) { state.query = ''; render(); } }
+    }
+  });
+  input.addEventListener('focus', () => { if (input.value.trim() && input.value !== state.query) updateSearchList(); });
+  input.addEventListener('blur', () => setTimeout(closeSearch, 120));
+  list.addEventListener('mousedown', event => event.preventDefault());   // keep focus in the input
+  list.addEventListener('click', event => {
+    const item = event.target.closest('[data-index]');
+    if (item) chooseOption(searchOptions[Number(item.dataset.index)]);
+  });
+}
+
+// Wrap the part of the name that matches the query (accent-insensitive) in <mark>.
+function highlightMatch(text, query) {
+  const q = normalizeText(query).trim();
+  let flat = '', map = [];
+  [...text].forEach((ch, i) => { const n = normalizeText(ch); flat += n; for (let k = 0; k < n.length; k++) map.push(i); });
+  const at = q ? flat.indexOf(q) : -1, chars = [...text];
+  if (at < 0) return escapeHtml(text);
+  const from = map[at], to = map[at + q.length - 1] + 1;
+  return `${escapeHtml(chars.slice(0, from).join(''))}<mark>${escapeHtml(chars.slice(from, to).join(''))}</mark>${escapeHtml(chars.slice(to).join(''))}`;
+}
+
+function searchContext(g) {
+  if (g.subgenreOf.length) return g.paths[0].split(' > ').slice(0, -1).join(' › ');
+  if (g.fusionOf.length) return `Fusion of ${g.fusionOf.map(id => model.byId.get(id).name).join(' + ')}`;
+  if (model.children.get(g.id).length) return 'Top-level genre';
+  return g.origins.length ? g.origins.join(', ') : 'No subgenre or fusion links';
+}
+
+function updateSearchList() {
+  const input = $('search'), list = $('search-results'), text = input.value;
+  if (!text.trim()) { closeSearch(); return; }
+  const { results, total } = searchGenres(model, text);
+  searchOptions = results.map(r => ({ type: 'genre', ...r }));
+  if (total > 1) searchOptions.push({ type: 'all', total });
+  list.replaceChildren(...searchOptions.map((option, i) => {
+    const item = document.createElement('li');
+    item.id = `search-option-${i}`; item.setAttribute('role', 'option'); item.dataset.index = i;
+    if (option.type === 'all') {
+      item.className = 'search-all';
+      item.innerHTML = `Show all ${option.total} matches in the chart <span aria-hidden="true">↵</span>`;
+    } else {
+      const g = option.genre, note = option.matchedOn === 'alias' ? `also “${highlightMatch(option.matched, text)}” · ` : option.matchedOn === 'origin' ? `from ${highlightMatch(option.matched, text)} · ` : '';
+      item.innerHTML = `<span class="search-name" style="--dot:${model.colorOf(g)}">${option.matchedOn === 'name' ? highlightMatch(g.name, text) : escapeHtml(g.name)}</span><small>${note}${escapeHtml(searchContext(g))}</small>`;
+    }
+    return item;
+  }));
+  if (!searchOptions.length) {
+    const empty = document.createElement('li');
+    empty.className = 'search-empty'; empty.setAttribute('aria-disabled', 'true');
+    empty.textContent = `No genre matches “${text.trim()}”`;
+    list.append(empty);
+  }
+  list.hidden = false; input.setAttribute('aria-expanded', 'true');
+  setActiveOption(searchOptions.length ? 0 : -1);
+}
+
+function setActiveOption(index) {
+  activeOption = index;
+  for (const item of $('search-results').querySelectorAll('[role="option"]')) item.setAttribute('aria-selected', String(Number(item.dataset.index) === index));
+  const active = index >= 0 ? $(`search-option-${index}`) : null;
+  if (active) { $('search').setAttribute('aria-activedescendant', active.id); active.scrollIntoView({ block: 'nearest' }); }
+  else $('search').removeAttribute('aria-activedescendant');
+}
+
+function closeSearch() {
+  $('search-results').hidden = true; $('search').setAttribute('aria-expanded', 'false'); $('search').removeAttribute('aria-activedescendant');
+  activeOption = -1;
+}
+
+function chooseOption(option) {
+  if (option.type === 'all') return showAllMatches($('search').value);
+  goToGenre(option.genre.id);
+}
+
+// Go to one genre: the drill-down centres it; the other views open its branch.
+function goToGenre(id) {
+  const g = model.byId.get(id);
+  closeSearch(); $('search').value = ''; state.query = '';
+  if (!g.familyIds.some(f => state.families.has(f))) for (const f of g.familyIds) state.families.add(f);
+  if (view.centerOnSelect) { selectGenre(id); return; }                          // re-centres (one render)
+  if (!g.connected) { state.focusId = ''; render(); selectGenre(id); return; }   // listed below the chart
+  state.focusId = id; state.selectedId = id; state.sharedOnly = false; render();
+}
+
+// Search as a filter: the drill-down shows a ring of all matches, the other views filter.
+function showAllMatches(text) {
+  closeSearch(); state.query = text.trim(); state.sharedOnly = false;
+  if (view.centerOnSelect) state.selectedId = '';
+  render();
 }
 
 // ---------------------------------------------------------------- render

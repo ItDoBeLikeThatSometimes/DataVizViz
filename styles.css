@@ -161,3 +161,16 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .line-key { display:inline-block; width:22px; border-top:2px solid #c9cdb9; vertical-align:middle; margin-right:6px; }
 .line-dashed { border-top-style:dashed; }
 .line-dotted { border-top-style:dotted; }
+
+/* Search dropdown (combobox) */
+.search-combo { position:relative; }
+.search-box input { width:220px; }
+.search-results { position:absolute; right:0; top:calc(100% + 6px); z-index:30; width:380px; max-height:400px; overflow:auto; margin:0; padding:5px; list-style:none; background:#172019; border:1px solid var(--line); border-radius:8px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.search-results li { display:flex; flex-direction:column; gap:2px; padding:8px 10px; border-radius:6px; cursor:pointer; }
+.search-results li[aria-selected="true"] { background:#263424; }
+.search-name { color:#e5e4d4; font-size:13px; }
+.search-name::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--dot); margin-right:8px; vertical-align:1px; }
+.search-results small { color:#8f9a86; font-size:11px; padding-left:15px; }
+.search-results mark { background:none; color:var(--gold); font-weight:700; }
+.search-all { color:var(--gold); font-size:12px; border-top:1px solid var(--line); margin-top:4px; border-radius:0 0 6px 6px !important; }
+.search-empty { color:#8f9a86; font-size:12px; cursor:default !important; }

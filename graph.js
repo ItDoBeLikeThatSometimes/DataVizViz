@@ -8,6 +8,43 @@ export function matchesQuery(genre, query) {
   return !q || [genre.name, ...genre.aliases, ...genre.origins].some(value => normalizeText(value).includes(q));
 }
 
+/**
+ * Ranked genre lookup for the search dropdown (type-ahead). All genres are searched,
+ * whatever the filters. Rank: exact name, name starts with the query, a word in the name
+ * starts with it, name contains it, then aliases (exact, starts, contains), then origin
+ * areas. Ties: genres with more links first (subgenres, fusion genres, influences),
+ * then shorter names, then alphabetical.
+ * Returns { results: [{ genre, matchedOn: 'name'|'alias'|'origin', matched }], total }.
+ */
+export function searchGenres(model, query, { limit = 12 } = {}) {
+  const q = normalizeText(query).trim();
+  if (!q) return { results: [], total: 0 };
+  const textRank = (value, base) => {
+    const v = normalizeText(value);
+    if (v === q) return base;
+    if (v.startsWith(q)) return base + 1;
+    if (v.split(/[\s\-/]+/).some(word => word.startsWith(q))) return base + 2;
+    return v.includes(q) ? base + 3 : Infinity;
+  };
+  const scored = [];
+  for (const genre of model.genres) {
+    let best = { rank: textRank(genre.name, 0), matchedOn: 'name', matched: genre.name };
+    for (const alias of genre.aliases) {
+      const rank = textRank(alias, 10);
+      if (rank < best.rank) best = { rank, matchedOn: 'alias', matched: alias };
+    }
+    for (const origin of genre.origins) {
+      const rank = textRank(origin, 20);
+      if (rank < best.rank) best = { rank, matchedOn: 'origin', matched: origin };
+    }
+    if (best.rank < Infinity) scored.push({ genre, ...best });
+  }
+  const degree = g => model.children.get(g.id).length + g.influenced.length + g.influencedBy.length + model.parents.get(g.id).length;
+  scored.sort((a, b) => a.rank - b.rank || degree(b.genre) - degree(a.genre) ||
+    a.genre.name.length - b.genre.name.length || a.genre.name.localeCompare(b.genre.name));
+  return { results: scored.slice(0, limit).map(({ rank, ...r }) => r), total: scored.length };
+}
+
 const walk = (seed, adjacent) => {
   const found = new Set(seed), queue = [...seed];
   for (let i = 0; i < queue.length; i++) for (const id of adjacent.get(queue[i]) || []) if (!found.has(id)) { found.add(id); queue.push(id); }

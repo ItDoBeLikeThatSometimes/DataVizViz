@@ -58,3 +58,19 @@ test('in the bundling view, matches bring the genres they are linked to by influ
   }
   assert(withInfluences.nodes.every(g => model.parents.get(g.id).every(p => withInfluences.nodes.some(n => n.id === p))), 'ancestors stay included');
 });
+
+test('genre search ranks exact and prefix matches first and finds aliases and origins', async () => {
+  const { searchGenres } = await import('../graph.js');
+  const top = q => searchGenres(model, q).results[0];
+  assert.equal(top('techno').genre.mbName, 'techno');
+  assert.equal(top('hip').genre.mbName, 'hip hop', 'ties go to the better-connected genre');
+  assert.equal(top('shoe').genre.mbName, 'shoegaze');
+  const rnb = top('rnb');
+  assert.equal(rnb.genre.mbName, 'r&b'); assert.equal(rnb.matchedOn, 'alias');
+  assert(searchGenres(model, 'japan').results.some(r => r.matchedOn === 'origin'));
+  assert.deepEqual(searchGenres(model, 'kaseko').results.map(r => r.genre.mbName).sort(), ['kaseko', 'kasékò']);
+  const all = searchGenres(model, 'techno', { limit: 5 });
+  assert.equal(all.results.length, 5);
+  assert.equal(all.total, model.genres.filter(g => matchesQuery(g, 'techno')).length, 'total counts every match');
+  assert.deepEqual(searchGenres(model, '   '), { results: [], total: 0 });
+});
