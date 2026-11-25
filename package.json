@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check app.js && node --check genres.js && node --check graph.js && node --check sugiyama.js && node --check sugiyama-view.js && node --check bundling.js && node --check bundling-view.js && node --check radial.js && node --check radial-view.js && node --check genre-panel.js && node --check artist.js && node --check artist-side.js && node --check server.mjs"
+    "check": "node --check app.js && node --check genres.js && node --check graph.js && node --check sugiyama.js && node --check sugiyama-view.js && node --check bundling.js && node --check bundling-view.js && node --check radial.js && node --check radial-view.js && node --check genre-panel.js && node --check artist.js && node --check artist-side.js && node --check spotify.js && node --check server.mjs"
   },
   "engines": { "node": ">=20" }
 }

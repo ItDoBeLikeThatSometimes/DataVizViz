@@ -100,8 +100,9 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   the left and a line is drawn from the centre genre (45° up, then across) that opens into
   the outline of a window on the right that describes the genre: the opening of its
   Wikipedia article (credited), an image when Wikidata has one, quick facts, where it sits
-  in MusicBrainz (each genre clickable) and artists to start listening with (▶ loads Spotify's
-  player, only on request). Genres without an English article show the Wikidata description,
+  in MusicBrainz (each genre clickable) and artists to start listening with. ▶ plays an
+  artist in a player docked at the bottom of the window (Spotify's iFrame API); with
+  **Autoplay** on (default, remembered per browser) the first artist starts on arrival. Genres without an English article show the Wikidata description,
   and link a clearly longer article in another language. Data: `data/genre_info` (built by
   `scripts/build_genre_info.py`, coverage in its STATS.md). Travelling on closes the window;
   it reopens on arrival. Timing: `PANEL` in `app.js`.

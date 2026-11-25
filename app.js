@@ -396,7 +396,7 @@ function panelRect() {   // in container coordinates
 function closePanel() {
   panel.open = false; panel.animating = false;
   $('callout').replaceChildren(); $('genre-panel').hidden = true;
-  $('genre-panel').replaceChildren();   // also stops a playing Spotify embed
+  $('genre-panel').replaceChildren(); delete $('genre-panel').dataset.shown;   // also stops a playing Spotify player
   world?.querySelector('.callout-link')?.remove();
 }
 // Pan from the centred view to the left area, then draw the line and the outline.
@@ -404,7 +404,7 @@ async function openPanel() {
   const from = fitted();
   panel.animating = !reducedMotion();   // set first: resetView would draw the finished outline
   panel.open = true; resetView();      // fits into the left area and sets the end camera
-  if (!panel.animating) { drawCallout(false); return fillPanel(false); }
+  if (!panel.animating) { drawCallout(false); return fillPanel(false, true); }   // reduced motion: still an arrival
   const pan = moveCamera(from, fitted(), PANEL.pan, 'cubic-bezier(.7,0,.3,1)');
   await done(pan); pan.cancel();
   if (!panel.open) return;
@@ -414,12 +414,17 @@ async function openPanel() {
   fillPanel(true);
 }
 // Contents of the window for the centre genre; fades in after the outline is drawn.
-function fillPanel(animated) {
+// arrival: the window has just opened on this genre or artist (autoplay may start). Other
+// calls only refresh it, and skip that when nothing it shows has changed.
+function fillPanel(animated, arrival = animated) {
   const el = $('genre-panel'), id = state.selectedId;
   if (!panel.open) return;
-  if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo });
-  else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id), { onTravel: travelTo });
+  const key = state.artist ? `artist:${state.artist.id}:${artistSummary ? 1 : 0}` : `genre:${id}:${genreInfo ? 1 : 0}`;
+  if (!arrival && el.dataset.shown === key) return;
+  if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo, autoplay: arrival });
+  else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id), { onTravel: travelTo, autoplay: arrival });
   else return;
+  el.dataset.shown = key;
   if (animated && !reducedMotion()) el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: 'ease-out' });
 }
 // The line and outline in container coordinates; animated draws them in order.

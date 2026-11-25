@@ -159,8 +159,9 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .callout { position:absolute; pointer-events:none; overflow:visible; }
 .callout path { fill:none; stroke:var(--gold); stroke-width:2; stroke-linecap:butt; stroke-linejoin:miter; }
 .callout-link { fill:none; stroke:var(--gold); stroke-linecap:butt; stroke-linejoin:miter; pointer-events:none; }
-.genre-panel { position:absolute; box-sizing:border-box; padding:4px; color:var(--paper); overflow:hidden; }
-.gp-scroll { height:100%; overflow:auto; padding:20px 24px 24px; box-sizing:border-box; scrollbar-color:#637759 transparent; scrollbar-width:thin; }
+.genre-panel { position:absolute; box-sizing:border-box; padding:4px; color:var(--paper); overflow:hidden; display:flex; flex-direction:column; }
+.genre-panel[hidden] { display:none; }
+.gp-scroll { flex:1; min-height:0; overflow:auto; padding:20px 24px 24px; box-sizing:border-box; scrollbar-color:#637759 transparent; scrollbar-width:thin; }
 .gp-head h2 { font:30px/1.1 Georgia,serif; font-weight:400; margin:10px 0 8px; }
 .gp-description { color:var(--muted); font-size:13px; margin:0 0 16px; }
 .gp-image { margin:0 0 16px; }
@@ -184,7 +185,10 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .gp-play, .gp-play-none { width:26px; height:26px; flex:none; }
 .gp-play { border-radius:50%; border:1px solid #1db954; background:transparent; color:#1db954; font-size:10px; cursor:pointer; padding:0; }
 .gp-play:hover, .gp-play.playing { background:#1db954; color:#0b0e0c; }
-.gp-player { margin-top:12px; }
+.gp-dock { flex:none; padding:10px 20px 14px; border-top:1px solid var(--line); }
+.gp-listen h3 { display:flex; align-items:center; }
+.gp-autoplay { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:10.5px; letter-spacing:0; text-transform:none; color:var(--muted); cursor:pointer; }
+.gp-autoplay input { accent-color:#1db954; margin:0; }
 .genre-panel h4 { font-size:11px; font-weight:400; color:var(--paper); margin:18px 0 8px; }
 .gp-notable li { font-size:12px; }
 .gp-notable .gp-play, .gp-notable .gp-play-none { width:22px; height:22px; }

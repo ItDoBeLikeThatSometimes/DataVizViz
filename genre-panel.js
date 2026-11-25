@@ -4,6 +4,7 @@
 // MusicBrainz genre model. The Spotify player is only loaded when the user asks for it.
 
 import { fingerprintGenres } from './artist.js';
+import { playArtist, autoplayEnabled, setAutoplay } from './spotify.js';
 
 export const GENRE_INFO_FILE = 'data/genre_info/genre_info.json';
 const LIST_LIMIT = 10;   // genre names shown per relation before "+N more"
@@ -52,7 +53,7 @@ export function panelContent(model, info, id) {
  * Fill the window. onTravel(id) moves the drill-down to a genre.
  * The Spotify embed (an iframe from open.spotify.com) is inserted only on click.
  */
-export function renderGenrePanel(el, content, { onTravel }) {
+export function renderGenrePanel(el, content, { onTravel, autoplay = false }) {
   const c = content;
   const artistRow = a => `<li>
           ${a.spotify ? `<button class="gp-play" data-spotify="${escapeHtml(a.spotify)}" aria-label="Play ${escapeHtml(a.name)} on Spotify">▶</button>` : '<span class="gp-play-none" aria-hidden="true"></span>'}
@@ -67,8 +68,8 @@ export function renderGenrePanel(el, content, { onTravel }) {
     : `The English Wikipedia has no article on this genre, but there is one in <strong>${escapeHtml(c.other.language)}</strong> (${kb(c.other.bytes)}):`}
       <a href="${escapeHtml(c.other.url)}" target="_blank" rel="noopener">${escapeHtml(c.other.title)} ↗</a></p>` : '';
 
-  el.innerHTML = `
-    <div class="gp-scroll">
+  const { scroll } = panelParts(el);
+  scroll.innerHTML = `
       <header class="gp-head">
         <div class="eyebrow">${escapeHtml(c.family.toUpperCase())}</div>
         <h2>${escapeHtml(c.name)}</h2>
@@ -81,16 +82,14 @@ export function renderGenrePanel(el, content, { onTravel }) {
       ${otherNote}
       ${c.facts.length ? `<dl class="gp-facts">${c.facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : ''}
       ${c.relations.length ? `<section><h3>Where it sits</h3><dl class="gp-relations">${c.relations.map(relation).join('')}</dl></section>` : ''}
-      ${c.artists.length || c.notable.length ? `<section class="gp-listen"><h3>Start listening</h3>
+      ${c.artists.length || c.notable.length ? `<section class="gp-listen"><h3>Start listening ${autoplaySwitch()}</h3>
         ${c.artists.length ? `<ul>${c.artists.map(artistRow).join('')}</ul>
         <p class="gp-credit">Musicians and bands tagged ${escapeHtml(c.name)} on Wikidata, genre specialists first.</p>` : ''}
         ${c.notable.length ? `<h4>Mentioned in Wikipedia's article on ${escapeHtml(c.summary?.title ?? c.name)}</h4>
         <ul class="gp-notable">${c.notable.map(artistRow).join('')}</ul>
         <p class="gp-credit">Artists the article links to; ✦ marks those named in its introduction.</p>` : ''}
-        <div class="gp-player" hidden></div>
-        <p class="gp-credit">▶ loads Spotify's player for that artist (Spotify's cookies apply; full tracks need a Spotify login, otherwise previews).</p></section>` : ''}
-      <p class="gp-links">${[c.summary && `<a href="${escapeHtml(c.summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, c.wikidata && `<a href="${escapeHtml(c.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>
-    </div>`;
+        <p class="gp-credit">▶ plays that artist on Spotify (Spotify's player and cookies load from open.spotify.com; full tracks need a Spotify login, otherwise 30-second previews).</p></section>` : ''}
+      <p class="gp-links">${[c.summary && `<a href="${escapeHtml(c.summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, c.wikidata && `<a href="${escapeHtml(c.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>`;
 
   el.querySelectorAll('.gp-genre').forEach(b => b.addEventListener('click', () => onTravel(b.dataset.id)));
   el.querySelectorAll('.gp-more').forEach(b => b.addEventListener('click', () => {
@@ -103,30 +102,41 @@ export function renderGenrePanel(el, content, { onTravel }) {
     }
     b.replaceWith(frag);
   }));
-  bindPlayers(el);
+  bindPlayers(el, autoplay);
 }
 
-// ▶ buttons load Spotify's artist player into the window's .gp-player (only on click).
-function bindPlayers(el) {
-  const player = el.querySelector('.gp-player');
-  el.querySelectorAll('.gp-play').forEach(b => b.addEventListener('click', () => {
-    el.querySelectorAll('.gp-play').forEach(x => x.classList.toggle('playing', x === b));
-    player.hidden = false;
-    player.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    player.innerHTML = `<iframe title="Spotify player" src="https://open.spotify.com/embed/artist/${encodeURIComponent(b.dataset.spotify)}?theme=0" width="100%" height="152" frameborder="0" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>`;
-  }));
+// The window: scrolling content (re-rendered freely) above a player dock that is never
+// re-rendered, because rebuilding or moving the Spotify iframe would stop the music.
+function panelParts(el) {
+  if (!el.querySelector(':scope > .gp-scroll')) el.innerHTML = '<div class="gp-scroll"></div><div class="gp-player gp-dock" hidden></div>';
+  return { scroll: el.querySelector(':scope > .gp-scroll'), player: el.querySelector(':scope > .gp-dock') };
 }
+
+// ▶ buttons play that artist in the dock. With autoplay (on arrival, if the switch is on
+// and nothing is playing yet) the first playable artist starts.
+function bindPlayers(el, autoplay) {
+  const player = el.querySelector('.gp-dock');
+  const mark = id => el.querySelectorAll('.gp-play').forEach(x => x.classList.toggle('playing', x.dataset.spotify === id));
+  const start = b => { player.dataset.current = b.dataset.spotify; mark(b.dataset.spotify); playArtist(player, b.dataset.spotify); };
+  el.querySelectorAll('.gp-play').forEach(b => b.addEventListener('click', () => start(b)));
+  mark(player.dataset.current);
+  const toggle = el.querySelector('.gp-autoplay input');
+  toggle?.addEventListener('change', () => setAutoplay(toggle.checked));
+  const first = el.querySelector('.gp-play');
+  if (autoplay && first && autoplayEnabled() && !player.dataset.current) start(first);
+}
+const autoplaySwitch = () => `<label class="gp-autoplay" title="Start the first artist's Spotify player when you arrive"><input type="checkbox"${autoplayEnabled() ? ' checked' : ''}> Autoplay</label>`;
 
 /**
  * Side B window: an artist from MusicBrainz, the opening of its Wikipedia article (when it
  * has loaded), its genres with vote counts (each travels to the genre) and Spotify's player.
  */
-export function renderArtistPanel(el, artist, summary, { model, onTravel }) {
+export function renderArtistPanel(el, artist, summary, { model, onTravel, autoplay = false }) {
   const life = artist.begin ? `${artist.begin.slice(0, 4)}–${artist.ended ? (artist.end || '?').slice(0, 4) : ''}` : '';
   const facts = [['Type', artist.type], ['Area', artist.area], [artist.type === 'Person' ? 'Born' : 'Active', artist.type === 'Person' ? artist.begin : life]].filter(([, v]) => v);
   const { shown: known, hidden } = fingerprintGenres(artist, id => model.byId.has(id));
-  el.innerHTML = `
-    <div class="gp-scroll">
+  const { scroll } = panelParts(el);
+  scroll.innerHTML = `
       <header class="gp-head">
         <div class="eyebrow">SIDE B · ARTIST</div>
         <h2>${escapeHtml(artist.name)}</h2>
@@ -140,11 +150,9 @@ export function renderArtistPanel(el, artist, summary, { model, onTravel }) {
         <p class="gp-credit">Numbers are votes by MusicBrainz users${hidden ? `; ${hidden} ${hidden === 1 ? 'genre' : 'genres'} with a single vote not shown` : ''}. Click a genre to flip to side A and travel there.</p>`
         : `<p class="gp-note">No genres tagged yet. <a href="${escapeHtml(artist.url)}" target="_blank" rel="noopener">Add them on MusicBrainz ↗</a></p>`}
       </section>
-      ${artist.spotify ? `<section class="gp-listen"><h3>Listen</h3><ul><li><button class="gp-play" data-spotify="${escapeHtml(artist.spotify)}" aria-label="Play ${escapeHtml(artist.name)} on Spotify">▶</button><span>${escapeHtml(artist.name)} on Spotify</span></li></ul>
-        <div class="gp-player" hidden></div>
-        <p class="gp-credit">▶ loads Spotify's player (Spotify's cookies apply; full tracks need a Spotify login, otherwise previews).</p></section>` : ''}
-      <p class="gp-links">${[summary && `<a href="${escapeHtml(summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, artist.wikidata && `<a href="https://www.wikidata.org/wiki/${escapeHtml(artist.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(artist.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>
-    </div>`;
+      ${artist.spotify ? `<section class="gp-listen"><h3>Listen ${autoplaySwitch()}</h3><ul><li><button class="gp-play" data-spotify="${escapeHtml(artist.spotify)}" aria-label="Play ${escapeHtml(artist.name)} on Spotify">▶</button><span>${escapeHtml(artist.name)} on Spotify</span></li></ul>
+        <p class="gp-credit">▶ plays on Spotify (Spotify's player and cookies load from open.spotify.com; full tracks need a Spotify login, otherwise 30-second previews).</p></section>` : ''}
+      <p class="gp-links">${[summary && `<a href="${escapeHtml(summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, artist.wikidata && `<a href="https://www.wikidata.org/wiki/${escapeHtml(artist.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(artist.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>`;
   el.querySelectorAll('.gp-genre').forEach(b => b.addEventListener('click', () => onTravel(b.dataset.id)));
-  if (artist.spotify) bindPlayers(el);
+  if (artist.spotify) bindPlayers(el, autoplay);
 }
