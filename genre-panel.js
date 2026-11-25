@@ -1,0 +1,103 @@
+// Contents of the genre window: what a genre is (Wikipedia / Wikidata), quick facts, where
+// it sits in the MusicBrainz taxonomy (clickable) and artists to start listening with.
+// Data: data/genre_info/genre_info.json (built by scripts/build_genre_info.py) plus the
+// MusicBrainz genre model. The Spotify player is only loaded when the user asks for it.
+
+export const GENRE_INFO_FILE = 'data/genre_info/genre_info.json';
+const LIST_LIMIT = 10;   // genre names shown per relation before "+N more"
+
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const languageName = code => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch { return code; } };
+const kb = bytes => `${Math.round(bytes / 1000)} kB`;
+
+/** Fetch the genre information file; resolves to { snapshot, genres } or null if missing. */
+export async function loadGenreInfo(fetchJson = url => fetch(url).then(r => r.ok ? r.json() : null)) {
+  try { return await fetchJson(GENRE_INFO_FILE); } catch { return null; }
+}
+
+/** Plain-data view of everything the window shows for one genre (also used by the tests). */
+export function panelContent(model, info, id) {
+  const g = model.byId.get(id), extra = info?.genres?.[id] ?? null;
+  const subgenres = model.links.filter(l => l.source === id).map(l => l.target);
+  const names = ids => ids.map(x => ({ id: x, name: model.byId.get(x).name }));
+  return {
+    id, name: g.name, url: g.url,
+    family: model.familyById.get(g.family)?.name ?? '',
+    description: extra?.description || g.disambiguation || '',
+    summary: extra?.summary ?? null,
+    other: extra?.other ? { ...extra.other, language: languageName(extra.other.lang) } : null,
+    image: extra?.image ?? null,
+    facts: [
+      ['Emerged', extra?.inception != null ? (extra.inception < 0 ? `${-extra.inception} BCE` : String(extra.inception)) : ''],
+      ['Country of origin', (extra?.countries ?? []).join(', ')],
+      ['Origin areas (MusicBrainz)', g.origins.join(', ')],
+      ['Also known as', g.aliases.join(', ')],
+    ].filter(([, value]) => value),
+    relations: [
+      ['Subgenre of', names(g.subgenreOf)],
+      ['Fusion of', names(g.fusionOf)],
+      ['Influenced by', names(g.influencedBy)],
+      ['Led to', names(subgenres)],
+      ['Influenced', names(g.influenced)],
+    ].filter(([, list]) => list.length),
+    artists: extra?.artists ?? [],
+    wikidata: extra?.wikidata ? `https://www.wikidata.org/wiki/${extra.wikidata}` : null,
+  };
+}
+
+/**
+ * Fill the window. onTravel(id) moves the drill-down to a genre.
+ * The Spotify embed (an iframe from open.spotify.com) is inserted only on click.
+ */
+export function renderGenrePanel(el, content, { onTravel }) {
+  const c = content;
+  const relation = ([label, list]) => {
+    const shown = list.slice(0, LIST_LIMIT), rest = list.length - shown.length;
+    return `<div class="gp-relation"><dt>${label}</dt><dd>${shown.map(x => `<button class="gp-genre" data-id="${escapeHtml(x.id)}">${escapeHtml(x.name)}</button>`).join('')}${rest > 0 ? `<button class="gp-more" data-rest='${escapeHtml(JSON.stringify(list.slice(LIST_LIMIT)))}'>+${rest} more</button>` : ''}</dd></div>`;
+  };
+  const otherNote = c.other ? `<p class="gp-note">${c.summary
+    ? `The English article is short (${kb(c.other.englishBytes ?? 0)}). There is a more in-depth article in <strong>${escapeHtml(c.other.language)}</strong> (${kb(c.other.bytes)}):`
+    : `The English Wikipedia has no article on this genre, but there is one in <strong>${escapeHtml(c.other.language)}</strong> (${kb(c.other.bytes)}):`}
+      <a href="${escapeHtml(c.other.url)}" target="_blank" rel="noopener">${escapeHtml(c.other.title)} ↗</a></p>` : '';
+
+  el.innerHTML = `
+    <div class="gp-scroll">
+      <header class="gp-head">
+        <div class="eyebrow">${escapeHtml(c.family.toUpperCase())}</div>
+        <h2>${escapeHtml(c.name)}</h2>
+        ${c.description ? `<p class="gp-description">${escapeHtml(c.description)}</p>` : ''}
+      </header>
+      ${c.image ? `<figure class="gp-image"><img src="${escapeHtml(c.image.thumb)}" alt="" loading="lazy">
+        <figcaption><a href="${escapeHtml(c.image.page)}" target="_blank" rel="noopener">${escapeHtml(c.image.author || 'Wikimedia Commons')}</a>${c.image.license ? `, ${c.image.licenseUrl ? `<a href="${escapeHtml(c.image.licenseUrl)}" target="_blank" rel="noopener">${escapeHtml(c.image.license)}</a>` : escapeHtml(c.image.license)}` : ''}</figcaption></figure>` : ''}
+      ${c.summary ? `<section class="gp-summary"><p>${escapeHtml(c.summary.text)}</p>
+        <p class="gp-credit">From Wikipedia: <a href="${escapeHtml(c.summary.url)}" target="_blank" rel="noopener">${escapeHtml(c.summary.title)} ↗</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p></section>` : ''}
+      ${otherNote}
+      ${c.facts.length ? `<dl class="gp-facts">${c.facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : ''}
+      ${c.relations.length ? `<section><h3>Where it sits</h3><dl class="gp-relations">${c.relations.map(relation).join('')}</dl></section>` : ''}
+      ${c.artists.length ? `<section class="gp-listen"><h3>Start listening</h3><ul>${c.artists.map(a => `<li>
+          ${a.spotify ? `<button class="gp-play" data-spotify="${escapeHtml(a.spotify)}" aria-label="Play ${escapeHtml(a.name)} on Spotify">▶</button>` : '<span class="gp-play-none" aria-hidden="true"></span>'}
+          <span>${escapeHtml(a.name)}</span>
+          ${a.musicbrainz ? `<a href="https://musicbrainz.org/artist/${escapeHtml(a.musicbrainz)}" target="_blank" rel="noopener" class="gp-small">MusicBrainz ↗</a>` : ''}</li>`).join('')}</ul>
+        <div class="gp-player" hidden></div>
+        <p class="gp-credit">Artists whose genre on Wikidata is ${escapeHtml(c.name)}, best-known first. ▶ loads Spotify's player (Spotify's cookies apply; full tracks need a Spotify login, otherwise previews).</p></section>` : ''}
+      <p class="gp-links">${[c.summary && `<a href="${escapeHtml(c.summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, c.wikidata && `<a href="${escapeHtml(c.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>
+    </div>`;
+
+  el.querySelectorAll('.gp-genre').forEach(b => b.addEventListener('click', () => onTravel(b.dataset.id)));
+  el.querySelectorAll('.gp-more').forEach(b => b.addEventListener('click', () => {
+    const rest = JSON.parse(b.dataset.rest), frag = document.createDocumentFragment();
+    for (const x of rest) {
+      const btn = document.createElement('button');
+      btn.className = 'gp-genre'; btn.dataset.id = x.id; btn.textContent = x.name;
+      btn.addEventListener('click', () => onTravel(x.id));
+      frag.append(btn);
+    }
+    b.replaceWith(frag);
+  }));
+  const player = el.querySelector('.gp-player');
+  el.querySelectorAll('.gp-play').forEach(b => b.addEventListener('click', () => {
+    el.querySelectorAll('.gp-play').forEach(x => x.classList.toggle('playing', x === b));
+    player.hidden = false;
+    player.innerHTML = `<iframe title="Spotify player" src="https://open.spotify.com/embed/artist/${encodeURIComponent(b.dataset.spotify)}?theme=0" width="100%" height="152" frameborder="0" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"></iframe>`;
+  }));
+}

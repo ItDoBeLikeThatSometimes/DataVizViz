@@ -3,6 +3,7 @@ import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
 import { sugiyamaView, svgElement } from './sugiyama-view.js';
 import { bundlingView } from './bundling-view.js';
 import { radialView, setSpinning } from './radial-view.js';
+import { loadGenreInfo, panelContent, renderGenrePanel } from './genre-panel.js';
 import { navigationPath, isUpstream, layoutRadial, CENTER_DOT } from './radial.js';
 
 const $ = id => document.getElementById(id);
@@ -328,6 +329,7 @@ async function walkTo(id) {
 // window (#genre-panel) will hold information about the genre.
 const PANEL = { pan: 750, line: 420, outline: 650, left: 0.55, margin: 28 };
 const panel = { open: false, animating: false };
+let genreInfo = null;   // data/genre_info/genre_info.json, or null until loaded / if missing
 const panelWanted = () => view?.centerOnSelect && layout?.mode === 'focus' && !walk;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The part of the chart the drawing is fitted into: all of it, or left of the window.
@@ -341,6 +343,7 @@ function panelRect() {   // in container coordinates
 function closePanel() {
   panel.open = false; panel.animating = false;
   $('callout').replaceChildren(); $('genre-panel').hidden = true;
+  $('genre-panel').replaceChildren();   // also stops a playing Spotify embed
   world?.querySelector('.callout-link')?.remove();
 }
 // Pan from the centred view to the left area, then draw the line and the outline.
@@ -348,12 +351,21 @@ async function openPanel() {
   const from = fitted();
   panel.animating = !reducedMotion();   // set first: resetView would draw the finished outline
   panel.open = true; resetView();      // fits into the left area and sets the end camera
-  if (!panel.animating) return drawCallout(false);
+  if (!panel.animating) { drawCallout(false); return fillPanel(false); }
   const pan = moveCamera(from, fitted(), PANEL.pan, 'cubic-bezier(.7,0,.3,1)');
   await done(pan); pan.cancel();
   if (!panel.open) return;
   await drawCallout(true);
+  if (!panel.open) return;
   panel.animating = false;
+  fillPanel(true);
+}
+// Contents of the window for the centre genre; fades in after the outline is drawn.
+function fillPanel(animated) {
+  const el = $('genre-panel'), id = state.selectedId;
+  if (!panel.open || !model.byId.has(id)) return;
+  renderGenrePanel(el, panelContent(model, genreInfo, id), { onTravel: travelTo });
+  if (animated && !reducedMotion()) el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: 'ease-out' });
 }
 // The line and outline in container coordinates; animated draws them in order.
 function drawCallout(animated) {
@@ -429,6 +441,7 @@ function render() {
 
   panel.open = panelWanted(); if (!panel.open) closePanel();
   drawChart(); updateBreadcrumb(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); resetView();
+  if (panel.open) fillPanel(false);
 }
 
 function drawChart() {
@@ -659,6 +672,8 @@ async function start() {
     $('download-genres').href = DATA_FILES.genres; $('download-relations').href = DATA_FILES.relations;
     initializeControls();
     render();
+    // Genre window contents load in the background; the window fills once they arrive.
+    loadGenreInfo().then(info => { genreInfo = info; if (panel.open && !panel.animating) fillPanel(false); });
   } catch (error) {
     $('loading-state').replaceChildren();
     const title = document.createElement('p'); title.textContent = 'The genre data could not be loaded.';

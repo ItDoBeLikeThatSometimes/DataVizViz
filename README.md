@@ -98,8 +98,13 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   step for a neighbour, several for an ancestor further up). Timing: `WALK` in `app.js`.
 - **Genre window** (drill-down): when the view comes to rest on a genre, the record pans to
   the left and a line is drawn from the centre genre (45° up, then across) that opens into
-  the outline of a window on the right, which will hold information about the genre.
-  Travelling on closes it; it reopens on arrival. Timing: `PANEL` in `app.js`.
+  the outline of a window on the right that describes the genre: the opening of its
+  Wikipedia article (credited), an image when Wikidata has one, quick facts, where it sits
+  in MusicBrainz (each genre clickable) and artists to start listening with (▶ loads Spotify's
+  player, only on request). Genres without an English article show the Wikidata description,
+  and link a clearly longer article in another language. Data: `data/genre_info` (built by
+  `scripts/build_genre_info.py`, coverage in its STATS.md). Travelling on closes the window;
+  it reopens on arrival. Timing: `PANEL` in `app.js`.
 - **Shared genres only** (default) shows genres with more than one parent, with their
   full ancestry. Searching turns it off.
 - **Hide implied links** hides a link when a longer path already connects the same two

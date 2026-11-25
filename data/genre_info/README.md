@@ -1,0 +1,25 @@
+# Genre information (for the genre window)
+
+Describes the MusicBrainz genres with information from Wikidata, Wikipedia and Wikimedia
+Commons. It does **not** change the taxonomy: genres, links and families all come from
+`data/musicbrainz`. Genres are matched exactly, through the MusicBrainz genre ID that
+Wikidata records on each genre item (property P8052).
+
+- **Build:** `python scripts/build_genre_info.py` (responses are cached in `.cache/`, which is
+  git-ignored; delete it for a fresh snapshot). The snapshot date is in the file.
+- **Coverage:** see [STATS.md](STATS.md).
+
+## genre_info.json
+
+`{ "snapshot": "YYYY-MM-DD", "genres": { "<MusicBrainz genre ID>": { … } } }`
+
+| Field | Source | Licence |
+| --- | --- | --- |
+| `wikidata`, `description`, `inception` (year, P571), `countries` (P495) | Wikidata | CC0 |
+| `summary` `{ text, title, url, bytes }`: opening of the English Wikipedia article | Wikipedia API (TextExtracts) | CC BY-SA 4.0, credited in the window |
+| `other` `{ lang, title, url, bytes, englishBytes }`: a clearly more in-depth article in another language, only when the English text is limited (no English article, or one under 8,000 bytes) and the other article is at least 4,000 bytes and twice the English one | Wikipedia | link only |
+| `image` `{ file, thumb, page, author, license, licenseUrl }`: Wikidata image (P18) | Wikimedia Commons | per image, credited in the window |
+| `artists` `[{ name, wikidata, spotify, musicbrainz }]`: up to 5 artists whose Wikidata genre (P136) is this genre and who have a MusicBrainz ID, ranked by number of Wikimedia sitelinks | Wikidata | CC0 |
+
+The Spotify player in the window is loaded from `open.spotify.com` only when the user
+presses ▶ next to an artist with a Spotify artist ID (P1902).

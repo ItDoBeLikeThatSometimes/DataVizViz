@@ -4,3 +4,4 @@ artifacts/
 data/musicbrainz/raw/mbdump/
 data/musicbrainz/raw/*.sha256
 __pycache__/
+data/genre_info/.cache/
