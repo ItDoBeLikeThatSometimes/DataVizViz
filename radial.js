@@ -87,12 +87,20 @@ export function topLevelGenres(model, families) {
   return model.families.filter(f => f.id !== NO_PARENT_FAMILY && selected.has(f.id)).map(f => f.id);
 }
 
+// A genre with nothing above it (no parent, no fusion component) gets an "All genres" node
+// in the parent slot, so there is always a way up. Its id is '' (the overview), so it
+// travels like any upstream genre.
+export const HOME_ID = '';
+const HOME = { id: HOME_ID, name: 'All genres', home: true };
+export const isRoot = genre => !genre.subgenreOf.length && !genre.fusionOf.length;
+
 export function layoutRadial(model, { center = '', families, query = '', maxMatches = 90 } = {}) {
   const focus = model.byId.get(center);
   let rings;   // [{ ring, groups: [{ key, label, direction, ids }] }]
   if (focus) {
     const nb = neighbourhood(model, focus.id);
     rings = [1, 2].map(ring => ({ ring, groups: RING_GROUPS.filter(g => g.ring === ring && nb[g.key].length).map(g => ({ ...g, ids: nb[g.key] })) }));
+    if (isRoot(focus)) rings[0].groups.unshift({ key: 'home', ring: 1, label: 'All genres', count: ['overview', 'overview'], direction: 'in', ids: [HOME_ID] });
   } else {
     const ids = query.trim()
       ? model.genres.filter(g => matchesQuery(g, query) && (!families || g.familyIds.some(f => families.includes(f)))).slice(0, maxMatches).map(g => g.id)
@@ -105,8 +113,9 @@ export function layoutRadial(model, { center = '', families, query = '', maxMatc
   const k = emphasisFor(total);
   const count = r => r.groups.reduce((n, g) => n + g.ids.length, 0) + (r.groups.length > 1 ? r.groups.length * GAP : 0);
   // Room for a ring's labels: the longest name plus its "+N" count, at this emphasis.
-  const more = id => focus ? model.children.get(id).filter(c => c !== focus.id).length : (model.familyById.get(id)?.count || 0);
-  const labelWidth = id => model.byId.get(id).name.length * CHAR_WIDTH * LABEL_SIZE * k + (more(id) ? (String(more(id)).length + 1) * .6 * 10 * k + 5 * k : 0);
+  const genreOf = id => id === HOME_ID ? HOME : model.byId.get(id);
+  const more = id => id === HOME_ID ? 0 : focus ? model.children.get(id).filter(c => c !== focus.id).length : (model.familyById.get(id)?.count || 0);
+  const labelWidth = id => genreOf(id).name.length * CHAR_WIDTH * LABEL_SIZE * k + (more(id) ? (String(more(id)).length + 1) * .6 * 10 * k + 5 * k : 0);
   const labelRoom = ids => Math.max(0, ...ids.map(labelWidth)) + 14 * k;   // dot, gap and label
   const ringIds = r => r.groups.flatMap(g => g.ids);
   // The inner ring keeps clear of the (scaled) centre label and the group labels inside it.
@@ -128,7 +137,7 @@ export function layoutRadial(model, { center = '', families, query = '', maxMatc
       const first = slot;
       for (const id of group.ids) {
         const angle = centre + slot * step;
-        nodes.push({ id, genre: model.byId.get(id), ring, group: group.key, direction: group.direction, angle, dx: radius[ring] * Math.cos(angle), dy: radius[ring] * Math.sin(angle) });
+        nodes.push({ id, genre: genreOf(id), ring, group: group.key, direction: group.direction, angle, dx: radius[ring] * Math.cos(angle), dy: radius[ring] * Math.sin(angle) });
         slot++;
       }
       groups.push({ ...group, ring, start: centre + (first - .5) * step, end: centre + (slot - .5) * step, mid: centre + (first + slot - 1) / 2 * step });
@@ -169,7 +178,8 @@ export function layoutRadial(model, { center = '', families, query = '', maxMatc
   const groupMid = new Map(groups.map(g => [g.key, g.mid]));
   const trim = (from, to, by) => { const d = Math.hypot(to.x - from.x, to.y - from.y) || 1; return { x: to.x - (to.x - from.x) / d * by, y: to.y - (to.y - from.y) / d * by }; };
   const f = v => Math.round(v * 10) / 10;
-  const edges = focus ? nodes.filter(n => n.ring > 0).map(n => {
+  // The "All genres" node gets no link: it is a way back, not a MusicBrainz relation.
+  const edges = focus ? nodes.filter(n => n.ring > 0 && n.id !== HOME_ID).map(n => {
     const mid = groupMid.get(n.group), r = radius[n.ring];
     const c = { x: cx, y: cy };
     const c1 = { x: cx + r1 * .35 * Math.cos(mid), y: cy + r1 * .35 * Math.sin(mid) };

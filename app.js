@@ -483,9 +483,13 @@ function updateDetails() {
 
 function showTooltip(event, target) {
   const tooltip = $('tooltip'), id = target.dataset.id || target.dataset.target || target.dataset.openId, g = model.byId.get(id);
-  if (!g) { tooltip.hidden = true; return; }
-  const parents = model.parents.get(id).map(p => model.byId.get(p).name).join(' + ');
-  tooltip.innerHTML = `<strong style="color:${model.colorOf(g)}">${escapeHtml(g.name)}</strong><span>${parents ? `Parents: ${escapeHtml(parents)}` : genreKind(g)}</span><span>Click to inspect</span>`;
+  if (target.classList.contains('radial-home')) {
+    tooltip.innerHTML = '<strong>All genres</strong><span>Nothing above this genre in MusicBrainz</span><span>Click to go back to all top-level genres</span>';
+  } else if (!g) { tooltip.hidden = true; return; }
+  else {
+    const parents = model.parents.get(id).map(p => model.byId.get(p).name).join(' + ');
+    tooltip.innerHTML = `<strong style="color:${model.colorOf(g)}">${escapeHtml(g.name)}</strong><span>${parents ? `Parents: ${escapeHtml(parents)}` : genreKind(g)}</span><span>Click to inspect</span>`;
+  }
   tooltip.hidden = false;
   tooltip.style.left = `${Math.max(8, Math.min(event.clientX + 16, window.innerWidth - tooltip.offsetWidth - 12))}px`;
   tooltip.style.top = `${Math.max(8, Math.min(event.clientY + 16, window.innerHeight - tooltip.offsetHeight - 12))}px`;
@@ -523,7 +527,7 @@ document.addEventListener('mouseup', event => {
   if (!dragged) {
     const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.graph-node,.graph-edge,.open-branch');
     if (target?.dataset.openId) openBranch(target.dataset.openId);
-    else if (target) travelTo(target.dataset.id || target.dataset.target);
+    else if (target) travelTo(target.dataset.id ?? target.dataset.target);   // '' = All genres
   }
 });
 const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };

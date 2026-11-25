@@ -156,3 +156,13 @@ test('travel zooms out towards every genre whose arrow points into the centre', 
   assert(isUpstream(model, id('jazz blues'), model.byId.get(id('jazz blues')).fusionOf[0]));   // fusion component
   assert(isUpstream(model, centre, '') && !isUpstream(model, '', centre));
 });
+
+test('a genre with nothing above it gets an "All genres" node that leads back to the overview', () => {
+  const root = layoutRadial(model, { center: id('electronic') });
+  const home = root.byId.get('');
+  assert(home && home.ring === 1 && home.group === 'home');
+  assert(Math.abs(home.angle + Math.PI / 2) < 0.5, 'in the parent slot at the top');
+  assert(!root.edges.some(e => e.source === '' || e.target === ''), 'no link: not a MusicBrainz relation');
+  assert(isUpstream(model, id('electronic'), ''));   // travelling there zooms out
+  assert(!layoutRadial(model, { center: id('edm') }).byId.has(''), 'genres with a parent go up through it');
+});

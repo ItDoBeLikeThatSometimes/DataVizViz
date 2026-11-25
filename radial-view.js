@@ -1,7 +1,8 @@
 // Radial drill-down view: click a genre to move it to the centre. Genres that stay on
 // screen glide from their old to their new position (Yee et al. 2001), new ones grow out
 // of the centre. Same interface as the other views, plus centerOnSelect.
-import { layoutRadial, LABEL_SIZE, NODE_DOT, CENTER_DOT } from './radial.js';
+import { layoutRadial, LABEL_SIZE, NODE_DOT, CENTER_DOT, HOME_ID } from './radial.js';
+import { NO_PARENT_FAMILY } from './genres.js';
 import { svgElement } from './sugiyama-view.js';
 
 const INCOMING = '#f0bd75', OUTGOING = '#73d0c3';
@@ -72,6 +73,23 @@ export function setSpinning(direction) {
   if (!spinner.frame) spinner.frame = requestAnimationFrame(spinFrame);
 }
 
+// "All genres": a small record in the parent slot of a genre with nothing above it.
+// Clicking it travels back out to the overview of all top-level genres.
+function homeNode(n, k, model) {
+  const left = Math.cos(n.angle) < -1e-9, size = NODE_DOT * 1.5 * k, gold = VINYL.blank;
+  const group = svgElement('g', { class: 'graph-node radial-node radial-home', 'data-id': HOME_ID, transform: `translate(${n.x},${n.y})`, 'aria-hidden': 'true' });
+  group.append(svgElement('circle', { class: 'hit-area', r: size + 8, fill: 'transparent' }));
+  group.append(svgElement('circle', { class: 'node-dot', r: size, fill: VINYL.disc, stroke: gold, 'stroke-width': 1.6 }));
+  group.append(svgElement('circle', { r: size * 0.45, fill: gold, 'fill-opacity': 0.35 }));
+  group.append(svgElement('circle', { r: 1.4 * k, fill: gold }));
+  const label = svgElement('text', { class: 'graph-label', x: left ? -size - 6 * k : size + 6 * k, y: 4 * k, 'text-anchor': left ? 'end' : 'start', transform: `rotate(${deg(n.angle) + (left ? 180 : 0)})`, fill: gold, 'font-size': LABEL_SIZE * k, 'font-weight': 700 });
+  label.append(document.createTextNode('All genres'));
+  const top = model.families.filter(f => f.id !== NO_PARENT_FAMILY).length;
+  label.append(svgElement('tspan', { class: 'radial-more', dx: 5 * k, 'font-size': 10 * k }, `+${top}`));
+  group.append(label);
+  return group;
+}
+
 export const radialView = {
   id: 'radial',
   title: 'RADIAL DRILL-DOWN',
@@ -88,7 +106,7 @@ export const radialView = {
   listed: layout => layout.nodes.map(n => n.genre),
   countText: layout => {
     const n = (count, [one, many]) => `${count} ${count === 1 ? one : many}`;
-    if (layout.mode === 'focus') return `${layout.focus.name} · ${layout.groups.map(g => n(g.ids.length, g.count)).join(' · ') || 'no links'}`;
+    if (layout.mode === 'focus') return `${layout.focus.name} · ${layout.groups.filter(g => g.key !== 'home').map(g => n(g.ids.length, g.count)).join(' · ') || 'no links'}`;
     return layout.mode === 'matches' ? n(layout.nodes.length, ['matching genre', 'matching genres']) : n(layout.nodes.length, ['top-level genre', 'top-level genres']);
   },
   note: (graph, layout) => layout.mode === 'focus'
@@ -130,6 +148,7 @@ export const radialView = {
     const familySize = new Map(model.families.map(f => [f.id, f.count]));
     const nodes = svgElement('g', { class: 'nodes' }), moves = [];
     for (const n of layout.nodes) {
+      if (n.id === HOME_ID) { nodes.append(homeNode(n, k, model)); moves.push([nodes.lastChild, n]); continue; }
       const g = n.genre, color = model.colorOf(g), isCenter = n.ring === 0, left = Math.cos(n.angle) < -1e-9;
       const group = svgElement('g', { class: `graph-node radial-node${isCenter ? ' radial-center' : ''}`, 'data-id': g.id, transform: `translate(${n.x},${n.y})`, 'aria-hidden': 'true' });
       // Overview dots grow with branch size, capped so neighbours never overlap (the +N label gives the exact count).

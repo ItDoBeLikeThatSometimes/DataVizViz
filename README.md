@@ -47,7 +47,9 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   arrows. Every link has an arrowhead (parent → subgenre, component → fusion genre,
   influencer → influenced): solid for subgenre, dashed for fusion, dotted for influence;
   orange arrows point into the centre genre, teal arrows out of it. Hover a link for the
-  relation. The rings sit on a vinyl record (decoration only; each ring is a smooth track
+  relation. A genre with nothing above it (no parent or fusion component) gets an **All genres**
+  node in the parent slot, a small gold record with no link (it is a way back, not a
+  MusicBrainz relation); clicking it zooms out to the overview. The rings sit on a vinyl record (decoration only; each ring is a smooth track
   gap in the grooves): the paper label takes the centre genre's family colour and its main
   genre printed round the edge. While the view
   travels (search, clicks) the record turns at 33⅓ rpm: clockwise when diving in,
