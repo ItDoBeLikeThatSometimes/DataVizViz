@@ -88,8 +88,8 @@ export const artistView = {
     for (const s of layout.slices) {
       guides.append(svgElement('path', { d: arcPath(cx, cy, layout.rIn - 28, layout.rOut + 26, s.start, s.end), fill: s.color, 'fill-opacity': 0.07, stroke: s.color, 'stroke-opacity': 0.35, 'stroke-width': 1 }));
       if (s.end - s.start > 0.32) {
-        const a = (s.start + s.end) / 2, r = layout.rIn - 46;
-        const t = svgElement('text', { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), class: 'artist-family', fill: s.color, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': 10 * k }, s.name.toUpperCase());
+        const a = (s.start + s.end) / 2, r = layout.rIn - 13;   // inside the slice, clear of the paper label
+        const t = svgElement('text', { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), class: 'artist-family', fill: s.color, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': 10.5 * k }, s.name.toUpperCase());
         guides.append(t);
       }
     }

@@ -228,7 +228,7 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 /* Side B: artist fingerprint */
 .artist-scale { fill:none; stroke:#4b5745; stroke-dasharray:2 5; }
 .artist-scale-label { fill:#8f9a86; }
-.artist-family { font-weight:700; letter-spacing:.1em; }
+.artist-family { font-weight:700; letter-spacing:.1em; paint-order:stroke; stroke:#0b0e0c; stroke-width:4px; stroke-linejoin:round; }
 .artist-name { fill:#e5e4d4; font-family:Georgia,serif; paint-order:stroke; stroke:#111613; stroke-width:4px; }
 .artist-empty { fill:#8f9a86; font-size:13px; }
 .artist-node { cursor:pointer; transition:opacity .16s; }
