@@ -100,6 +100,8 @@ export const radialView = {
   // Set before a render to replace the glide for one drawing (used by the search walk):
   //   { keep: id, mode: 'expand' }  every genre but `keep` grows out of the centre
   //   { keep: id, mode: 'appear' }  every genre but `keep` fades in where it stands
+  //   { keep: id, mode: 'still' }   everything is drawn in place at once, without fades
+  //                                 (for the GPU zoom-out, which needs a static image)
   entry: null,
   legend: `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="bundle-key" style="background:${INCOMING}"></i>Arrow into the centre genre</span><span><i class="bundle-key" style="background:${OUTGOING}"></i>Arrow out of it</span><span class="radial-hint">+N: more branches below</span>`,
   layout: (graph, { model, center, families, query }) => layoutRadial(model, { center, families, query }),
@@ -114,6 +116,7 @@ export const radialView = {
     : `Each dot is a top-level genre, sized by how many genres sit below it. Click one to start exploring, or search to pick any genre. Main-genre buttons filter this ring.`,
 
   draw({ defs, world, layout, model }) {
+    if (radialView.entry?.mode === 'still') world.classList.add('radial-still');
     const { x: cx, y: cy } = layout.center, k = layout.emphasis ?? 1;
     for (const [id, color] of [['radial-arrow-in', INCOMING], ['radial-arrow-out', OUTGOING]]) {
       const marker = svgElement('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 9 * k, markerHeight: 9 * k, markerUnits: 'userSpaceOnUse', orient: 'auto' });
@@ -168,7 +171,7 @@ export const radialView = {
       // Animate from the previous position (relative to the centre) or grow out of the centre.
       const entry = radialView.entry, at = { dx: n.dx, dy: n.dy };
       const from = !entry ? previous.get(g.id) ?? { dx: 0, dy: 0, fresh: true }
-        : g.id === entry.keep ? at : entry.mode === 'appear' ? { ...at, fresh: true } : { dx: 0, dy: 0, fresh: true };
+        : g.id === entry.keep || entry.mode === 'still' ? at : entry.mode === 'appear' ? { ...at, fresh: true } : { dx: 0, dy: 0, fresh: true };
       group.style.transform = `translate(${cx + from.dx}px, ${cy + from.dy}px)`;
       if (from.fresh) group.style.opacity = '0';
       moves.push([group, n]);

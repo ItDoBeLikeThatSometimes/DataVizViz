@@ -224,22 +224,33 @@ function moveCamera(from, to, ms, easing) {
 // (the image is slightly soft while enlarged and sharp again when it lands at 1×).
 // Scale changes geometrically and the screen-centre point moves linearly, which keeps the
 // zoom speed even. `alive()` stops the move when the walk is cancelled.
+// The image is enlarged at most GPU_MAX_ZOOM times; beyond that the 1× image turns blocky.
+// The level must be drawn without fades (entry mode 'still'), or the image is redrawn
+// every frame. It is shown at its start position for two frames before moving, so the
+// browser has finished drawing it.
+const GPU_MAX_ZOOM = 3.5;
+function prepareGpuLayer() { chart.style.transformOrigin = '0 0'; chart.style.willChange = 'transform'; container.classList.add('camera-moving'); }
 function gpuZoomOut(fromScale, fromX, fromY, ms, alive) {
-  const end = fitted(), c = layout.center, start = performance.now();
+  const end = fitted(), c = layout.center;
+  fromScale = Math.min(fromScale, end.s * GPU_MAX_ZOOM);
   const ease = t => 1 - Math.pow(1 - t, 3);   // ease-out, like EASE.out
-  chart.style.transformOrigin = '0 0'; chart.style.willChange = 'transform';
-  container.classList.add('camera-moving');
+  prepareGpuLayer();
   const release = () => { chart.style.transform = ''; chart.style.willChange = ''; container.classList.remove('camera-moving'); };
+  const place = e => {
+    const cam = camera(fromScale * Math.pow(end.s / fromScale, e), fromX + (c.x - fromX) * e, fromY + (c.y - fromY) * e);
+    const r = cam.s / end.s;   // relative to the fitted world transform
+    chart.style.transform = `translate(${cam.x - r * end.x}px, ${cam.y - r * end.y}px) scale(${r})`;
+  };
+  place(0);   // before the first paint of the new level
   return new Promise(resolve => {
+    let start = 0;
     const frame = now => {
-      const t = Math.min(1, (now - start) / ms), e = ease(t);
+      const t = Math.min(1, (now - start) / ms);
       if (!alive() || t >= 1) { release(); return resolve(); }
-      const cam = camera(fromScale * Math.pow(end.s / fromScale, e), fromX + (c.x - fromX) * e, fromY + (c.y - fromY) * e);
-      const r = cam.s / end.s;   // relative to the fitted world transform
-      chart.style.transform = `translate(${cam.x - r * end.x}px, ${cam.y - r * end.y}px) scale(${r})`;
+      place(ease(t));
       requestAnimationFrame(frame);
     };
-    frame(start);
+    requestAnimationFrame(() => requestAnimationFrame(now => { start = now; frame(now); }));
   });
 }
 const dotRadius = id => Number(world.querySelector(`.radial-node[data-id="${CSS.escape(id)}"] .node-dot`)?.getAttribute('r') || 0);
@@ -292,7 +303,8 @@ async function walkTo(id) {
     world.querySelector(`.radial-node[data-id="${CSS.escape(here)}"] .graph-label`)?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.fold, fill: 'forwards' });
     await Promise.all([...folds, edges]);
     if (walk !== w) return;
-    draw(nextId, { keep: here, mode: 'appear' });
+    prepareGpuLayer();   // its own layer before the new level is drawn into it
+    draw(nextId, { keep: here, mode: 'still' });
     const old = here && layout.byId.get(here), r = here ? dotRadius(here) : 0;
     if (old && r) await gpuZoomOut(centreScreen / r, old.x, old.y, WALK.zoomOut, () => walk === w);
     else await gpuZoomOut(scale * 1.8, layout.center.x, layout.center.y, WALK.zoomOut, () => walk === w);

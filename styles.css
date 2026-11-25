@@ -154,7 +154,8 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .breadcrumb [aria-current] { color:#e5e4d4; font-weight:700; }
 .radial-node { transition: transform .65s cubic-bezier(.2,.75,.2,1), opacity .45s ease; }
 .radial-node .graph-label { paint-order:stroke; stroke:#111613; stroke-width:3px; }
-.chart-container.camera-moving { overflow:hidden; }   /* the scaled chart must not add scrollbars */
+.chart-container.camera-moving { overflow:hidden; }
+.radial-still .radial-edge, .radial-still .vinyl { animation:none; }   /* drawn at once for the GPU zoom-out */   /* the scaled chart must not add scrollbars */
 .radial-center-label { font-weight:700; }
 .radial-more { fill:#8f9a86; font-weight:400; }
 .radial-ring { fill:none; stroke:#4b5745; stroke-width:1; }
