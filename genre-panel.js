@@ -91,7 +91,7 @@ export function renderGenrePanel(el, content, { onTravel, autoplay = false }) {
       ${c.album || c.artists.length || c.notable.length ? `<section class="gp-listen"><h3>Start listening ${autoplaySwitch()}</h3>
         ${c.album ? `<div class="gp-album"><button class="gp-play" data-kind="album" data-spotify="${escapeHtml(c.album.spotify)}" aria-label="Play ${escapeHtml(c.album.title)} on Spotify">▶</button>
           <div><span class="gp-album-title">${escapeHtml(c.album.title)}</span><small>${escapeHtml([c.album.artist, c.album.type, c.album.year].filter(Boolean).join(' · '))}</small></div></div>
-        <p class="gp-credit">Genre pick: tagged ${escapeHtml(c.name)} by ${c.album.tagVotes} MusicBrainz ${c.album.tagVotes === 1 ? 'user' : 'users'}. Autoplay plays this, not an artist's biggest hit.</p>` : ''}
+        <p class="gp-credit">Genre pick: tagged ${escapeHtml(c.name)} by ${c.album.tagVotes} MusicBrainz ${c.album.tagVotes === 1 ? 'user' : 'users'}. Autoplay plays this first.</p>` : ''}
         ${c.artists.length ? `<ul>${c.artists.map(artistRow).join('')}</ul>
         <p class="gp-credit">Musicians and bands tagged ${escapeHtml(c.name)} on Wikidata, genre specialists first.</p>` : ''}
         ${c.notable.length ? `<h4>Mentioned in Wikipedia's article on ${escapeHtml(c.summary?.title ?? c.name)}</h4>
@@ -131,8 +131,9 @@ function bindPlayers(el, autoplay) {
   mark(player.dataset.current);
   const toggle = el.querySelector('.gp-autoplay input');
   toggle?.addEventListener('change', () => setAutoplay(toggle.checked));
-  // Autoplay: the genre pick on side A (never an artist's top tracks there), the artist on side B.
-  const first = el.querySelector(autoplay === 'artist' ? '.gp-play' : '.gp-play[data-kind="album"]');
+  // Autoplay: the genre pick (a release tagged with the genre) when there is one, otherwise
+  // the top listed artist; on side B the artist.
+  const first = el.querySelector('.gp-play[data-kind="album"]') ?? el.querySelector('.gp-play');
   if (autoplay && first && autoplayEnabled() && !player.dataset.current) start(first);
 }
 const autoplaySwitch = () => `<label class="gp-autoplay" title="Start the first artist's Spotify player when you arrive"><input type="checkbox"${autoplayEnabled() ? ' checked' : ''}> Autoplay</label>`;

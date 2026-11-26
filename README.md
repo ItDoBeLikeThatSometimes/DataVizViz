@@ -103,13 +103,15 @@ Choose a view with **View** in the toolbar. Filters, search and genre details ar
   in MusicBrainz (each genre clickable) and artists to start listening with. ▶ plays an
   artist in a player docked at the bottom of the window (Spotify's iFrame API); with
   **Autoplay** on (default, remembered per browser) the genre's **genre pick** starts on arrival: a
-  release tagged with the genre on MusicBrainz (`data/genre_info/genre_tracks.json`), never an
-  artist's general top tracks. On side B the artist plays. Genres without an English article show the Wikidata description,
+  release tagged with the genre on MusicBrainz (`data/genre_info/genre_tracks.json`), or, for
+  genres without one, the top listed artist. On side B the artist plays. Genres without an English article show the Wikidata description,
   and link a clearly longer article in another language. Data: `data/genre_info` (built by
   `scripts/build_genre_info.py`, coverage in its STATS.md). Travelling on closes the window;
   it reopens on arrival. Timing: `PANEL` in `app.js`.
 - **Artists and side B**: the search dropdown has two columns, genres (from the dataset) and
-  artists (searched live on MusicBrainz after a short pause; ←/→ switch columns). Choosing an
+  artists (searched live on MusicBrainz after a short pause; ←/→ switch columns). Both forgive
+  small typos ("shogaze", "radiohed"); artists are ordered by match quality and by how much
+  people listen to them (ListenBrainz), so well-known artists come first. Choosing an
   artist flips the record over to side B: the artist's **genre fingerprint**. The record is cut
   into slices, one per top-level genre family the artist is tagged with (coloured as on side
   A); genres closer to the label have more MusicBrainz votes, and dot size repeats it. The

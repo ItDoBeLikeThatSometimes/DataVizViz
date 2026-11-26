@@ -16,6 +16,26 @@ export function matchesQuery(genre, query) {
  * then shorter names, then alphabetical.
  * Returns { results: [{ genre, matchedOn: 'name'|'alias'|'origin', matched }], total }.
  */
+// Edit distance with swaps (Damerau–Levenshtein, optimal string alignment), stopping early
+// once it exceeds `max`.
+export function editDistance(a, b, max = Infinity) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2 = [], prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], prev2[j - 2] + 1);
+      best = Math.min(best, row[j]);
+    }
+    if (best > max) return max + 1;
+    prev2 = prev; prev = row;
+  }
+  return prev[b.length];
+}
+
 export function searchGenres(model, query, { limit = 12 } = {}) {
   const q = normalizeText(query).trim();
   if (!q) return { results: [], total: 0 };
@@ -25,6 +45,16 @@ export function searchGenres(model, query, { limit = 12 } = {}) {
     if (v.startsWith(q)) return base + 1;
     if (v.split(/[\s\-/]+/).some(word => word.startsWith(q))) return base + 2;
     return v.includes(q) ? base + 3 : Infinity;
+  };
+  // Typos: a name (or one of its words, or its start, for an unfinished word) within one
+  // edit of the query, two for longer queries. Ranked after every real match.
+  const allowed = q.length >= 8 ? 2 : q.length >= 4 ? 1 : 0;
+  const spellingRank = value => {
+    if (!allowed) return Infinity;
+    const v = normalizeText(value);
+    const d = Math.min(editDistance(q, v, allowed), editDistance(q, v.slice(0, q.length), allowed),
+      ...v.split(/[\s\-/]+/).map(word => editDistance(q, word, allowed)));
+    return d <= allowed ? 30 + d : Infinity;
   };
   const scored = [];
   for (const genre of model.genres) {
@@ -37,12 +67,17 @@ export function searchGenres(model, query, { limit = 12 } = {}) {
       const rank = textRank(origin, 20);
       if (rank < best.rank) best = { rank, matchedOn: 'origin', matched: origin };
     }
+    if (best.rank === Infinity) {
+      const rank = spellingRank(genre.name);
+      if (rank < Infinity) best = { rank, matchedOn: 'spelling', matched: genre.name };
+    }
     if (best.rank < Infinity) scored.push({ genre, ...best });
   }
   const degree = g => model.children.get(g.id).length + g.influenced.length + g.influencedBy.length + model.parents.get(g.id).length;
   scored.sort((a, b) => a.rank - b.rank || degree(b.genre) - degree(a.genre) ||
     a.genre.name.length - b.genre.name.length || a.genre.name.localeCompare(b.genre.name));
-  return { results: scored.slice(0, limit).map(({ rank, ...r }) => r), total: scored.length };
+  // total counts real matches only: it is what "Show all N matches" filters the chart by.
+  return { results: scored.slice(0, limit).map(({ rank, ...r }) => r), total: scored.filter(r => r.matchedOn !== 'spelling').length };
 }
 
 const walk = (seed, adjacent) => {

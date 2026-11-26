@@ -185,7 +185,7 @@ function updateSearchList() {
       const a = o.artist, info = [a.disambiguation, a.type, a.country].filter(Boolean).join(' · ');
       item.innerHTML = `<span class="search-name search-artist">${highlightMatch(a.name, text)}</span><small>${escapeHtml(info || 'Artist')}</small>`;
     } else {
-      const g = o.genre, note = o.matchedOn === 'alias' ? `also “${highlightMatch(o.matched, text)}” · ` : o.matchedOn === 'origin' ? `from ${highlightMatch(o.matched, text)} · ` : '';
+      const g = o.genre, note = o.matchedOn === 'alias' ? `also “${highlightMatch(o.matched, text)}” · ` : o.matchedOn === 'origin' ? `from ${highlightMatch(o.matched, text)} · ` : o.matchedOn === 'spelling' ? 'similar spelling · ' : '';
       item.innerHTML = `<span class="search-name" style="--dot:${model.colorOf(g)}">${o.matchedOn === 'name' ? highlightMatch(g.name, text) : escapeHtml(g.name)}</span><small>${note}${escapeHtml(searchContext(g))}</small>`;
     }
     return item;
@@ -199,7 +199,7 @@ function updateSearchList() {
     col.append(head, ul);
     return col;
   };
-  const artistEmpty = { idle: 'Type 2 letters or more', waiting: 'Searching MusicBrainz…', loading: 'Searching MusicBrainz…', busy: 'MusicBrainz is busy, try again in a moment', error: 'MusicBrainz could not be reached', done: `No artist matches “${text.trim()}”` }[artistState.query === text.trim() ? artistState.status : 'waiting'];
+  const artistEmpty = { idle: 'Type 2 letters or more', waiting: 'Searching MusicBrainz…', loading: 'Searching MusicBrainz…', busy: 'MusicBrainz is busy right now (it limits how often it can be asked); try again in a minute', error: 'MusicBrainz could not be reached', done: `No artist matches “${text.trim()}”` }[artistState.query === text.trim() ? artistState.status : 'waiting'];
   list.replaceChildren(
     column('Genres', 'search-genres-title', genres.map((o, i) => option(o, i)), `No genre matches “${text.trim()}”`),
     column('Artists · MusicBrainz', 'search-artists-title', artists.map((o, i) => option(o, genres.length + i)), artistEmpty));
@@ -475,7 +475,13 @@ function travelTo(id) {
 // Choosing a genre there (or "All genres", or Esc) flips back to side A and travels to it.
 const FLIP = { half: 280 };
 let flipping = false, artistSummary = null, artistRequest = null;
-async function flip(change) {
+let flipQueue = Promise.resolve();
+function flip(change) {   // one flip at a time: a second click waits for the first to finish
+  const run = flipQueue.then(() => flipOnce(change));
+  flipQueue = run.catch(() => {});
+  return run;
+}
+async function flipOnce(change) {
   flipping = true; closePanel(); stopWalk();
   // Each half turn also ends after a short timeout, so a page that draws no frames (a
   // background tab) still flips instead of waiting for an animation that never runs.
@@ -490,17 +496,29 @@ async function flip(change) {
   flipping = false;
   if (panelWanted()) await openPanel();
 }
+// A small card on the chart while an artist loads, or with the reason it failed and a
+// "Try again" button (MusicBrainz answers "busy" when it gets too many requests).
+function chartStatus(text, retry) {
+  const box = $('chart-status');
+  if (!text) { box.hidden = true; return; }
+  box.innerHTML = `<span>${escapeHtml(text)}</span>${retry ? '<button>Try again</button>' : ''}`;
+  box.querySelector('button')?.addEventListener('click', retry);
+  box.classList.toggle('loading', !retry);
+  box.hidden = false;
+}
 async function showArtist(id, name) {
-  closeSearch(); $('search').value = '';
+  closeSearch();
   artistRequest?.abort(); const request = artistRequest = new AbortController();
-  $('graph-count').textContent = `Loading ${name ?? 'artist'} from MusicBrainz…`;
+  chartStatus(`Loading ${name ?? 'artist'} from MusicBrainz…`);
   let artist;
   try { artist = await loadArtist(id, { signal: request.signal }); }
   catch (error) {
     if (error.name === 'AbortError') return;
-    $('graph-count').textContent = error instanceof BusyError ? 'MusicBrainz is busy right now. Please try again in a moment.' : `Could not load the artist (${error.message}).`;
+    chartStatus(error instanceof BusyError ? `MusicBrainz is busy, so ${name ?? 'the artist'} could not be loaded.` : `Could not load ${name ?? 'the artist'} (${error.message}).`, () => showArtist(id, name));
     return;
   }
+  if (request.signal.aborted) return;
+  chartStatus(''); $('search').value = '';
   artistSummary = null;
   loadArtistSummary(artist.wikidata, { signal: request.signal }).then(summary => {
     if (state.artist?.id !== artist.id || !summary) return;

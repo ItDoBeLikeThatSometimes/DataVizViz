@@ -74,3 +74,14 @@ test('genre search ranks exact and prefix matches first and finds aliases and or
   assert.equal(all.total, model.genres.filter(g => matchesQuery(g, 'techno')).length, 'total counts every match');
   assert.deepEqual(searchGenres(model, '   '), { results: [], total: 0 });
 });
+
+test('genre search forgives small typos, after every real match', async () => {
+  const { searchGenres, editDistance } = await import('../graph.js');
+  assert.equal(editDistance('shogaze', 'shoegaze'), 1);
+  assert.equal(editDistance('dubstpe', 'dubstep'), 1, 'swapped letters count once');
+  const top = q => searchGenres(model, q).results[0];
+  assert.equal(top('shogaze').genre.mbName, 'shoegaze'); assert.equal(top('shogaze').matchedOn, 'spelling');
+  assert.equal(top('dubstpe').genre.mbName, 'dubstep');
+  assert.equal(searchGenres(model, 'shogaze').total, 0, 'typo matches are not counted as matches for the chart filter');
+  assert.equal(searchGenres(model, 'jaz').results[0].genre.mbName, 'jazz', 'short queries match by text only');
+});

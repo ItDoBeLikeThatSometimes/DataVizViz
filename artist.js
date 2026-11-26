@@ -6,7 +6,7 @@
 // are queued at least REQUEST_GAP apart and a busy answer is retried a few times.
 
 const MB = 'https://musicbrainz.org/ws/2';
-const REQUEST_GAP = 1100, RETRIES = 3;
+const REQUEST_GAP = 1100, RETRIES = 5;
 const cache = new Map();
 let queue = Promise.resolve(), lastRequest = 0;
 
@@ -26,9 +26,15 @@ function mbFetch(path, signal) {
       signal?.throwIfAborted();
       await sleep(Math.max(0, lastRequest + REQUEST_GAP - Date.now()), signal);
       lastRequest = Date.now();
-      const response = await fetch(url, { signal, headers: { Accept: 'application/json' } });
+      let response;
+      try { response = await fetch(url, { signal, headers: { Accept: 'application/json' } }); }
+      catch (error) {   // a refused request can surface as a network error: treat it as "busy"
+        if (error.name === 'AbortError') throw error;
+        if (attempt < RETRIES) { await sleep(1200 * (attempt + 1), signal); continue; }
+        throw new BusyError('MusicBrainz could not be reached');
+      }
       if (response.ok) return response.json();
-      if (response.status === 503 && attempt < RETRIES) { await sleep(1500 * (attempt + 1), signal); continue; }
+      if ((response.status === 503 || response.status === 429) && attempt < RETRIES) { await sleep(1200 * (attempt + 1), signal); continue; }   // busy: back off and retry
       throw response.status === 503 ? new BusyError('MusicBrainz is busy') : new Error(`MusicBrainz answered ${response.status}`);
     }
   });
@@ -38,30 +44,90 @@ function mbFetch(path, signal) {
   return result;
 }
 
-/** Artists matching a name, best match first. */
+// Lucene query that forgives typos and unfinished names: the exact name ranks highest, then
+// a name starting with what was typed, then names within a small edit distance ("radiohed"
+// finds Radiohead). Aliases count too ("Sonny Moore" finds Skrillex).
+export function artistQuery(text) {
+  // Lucene special characters become spaces.
+  const words = text.replace(/[\\+\-!(){}[\]^"~*?:/]|&&|\|\|/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '';
+  const exact = words.join(' '), prefix = [...words.slice(0, -1), `${words.at(-1)}*`].join(' ');
+  const fuzzy = words.map(w => (w.length >= 4 ? `${w}~` : w)).join(' ');
+  return `artist:"${exact}"^4 OR alias:"${exact}"^3 OR artist:(${prefix})^2 OR artist:(${fuzzy})`;
+}
+
+/**
+ * Listen counts from ListenBrainz for MusicBrainz artist IDs ({ id: listens }); empty if
+ * ListenBrainz cannot be reached, so search still works without it.
+ */
+async function listenCounts(ids, signal) {
+  if (!ids.length) return {};
+  try {
+    const response = await fetch('https://api.listenbrainz.org/1/popularity/artist', {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist_mbids: ids }),
+    });
+    if (!response.ok) return {};
+    return Object.fromEntries((await response.json()).map(r => [r.artist_mbid, r.total_listen_count ?? 0]));
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    return {};
+  }
+}
+
+/**
+ * Artists matching a name. MusicBrainz finds the candidates (forgiving typos); they are then
+ * ordered by how well the name matches and by how much people listen to them (ListenBrainz),
+ * so a well-known artist comes before an obscure one with a similar name.
+ */
 export async function searchArtists(query, { signal, limit = 8 } = {}) {
   const q = query.trim();
   if (q.length < 2) return [];
-  const data = await mbFetch(`/artist?query=${encodeURIComponent(`artist:(${q.replace(/[\\+\-!(){}[\]^"~*?:/]|&&|\|\|/g, ' ')})`)}&limit=${limit}`, signal);
-  return (data.artists ?? []).map(a => ({
+  const data = await mbFetch(`/artist?query=${encodeURIComponent(artistQuery(q))}&limit=25`, signal);
+  const artists = (data.artists ?? []).map(a => ({
     id: a.id, name: a.name, disambiguation: a.disambiguation ?? '', type: a.type ?? '',
     country: a.area?.name ?? a.country ?? '', score: a.score ?? 0,
   }));
+  const listens = await listenCounts(artists.map(a => a.id), signal);
+  for (const a of artists) a.listens = listens[a.id] ?? 0;
+  return rankArtists(artists).slice(0, limit);
+}
+
+/** Match quality (MusicBrainz score, 0–100) weighed against popularity (log of listens). */
+export function rankArtists(artists) {
+  const value = a => a.score / 100 + 0.12 * Math.log10(1 + a.listens);
+  return [...artists].sort((a, b) => value(b) - value(a) || a.name.localeCompare(b.name));
 }
 
 /** An artist with its MusicBrainz genres (with vote counts) and Spotify / Wikidata links. */
 export async function loadArtist(id, { signal } = {}) {
   const a = await mbFetch(`/artist/${encodeURIComponent(id)}?inc=genres+url-rels`, signal);
   const urls = (a.relations ?? []).map(r => r.url?.resource ?? '');
-  const match = pattern => urls.map(u => u.match(pattern)?.[1]).find(Boolean) ?? null;
+  const matches = pattern => [...new Set(urls.map(u => u.match(pattern)?.[1]).filter(Boolean))];
+  const match = pattern => matches(pattern)[0] ?? null;
+  const wikidata = match(/wikidata\.org\/wiki\/(Q\d+)/);
+  const spotify = await chooseSpotify(matches(/open\.spotify\.com\/artist\/([A-Za-z0-9]+)/), wikidata, signal);
   return {
     id: a.id, name: a.name, disambiguation: a.disambiguation ?? '', type: a.type ?? '',
     area: a.area?.name ?? '', begin: a['life-span']?.begin ?? '', end: a['life-span']?.end ?? '', ended: !!a['life-span']?.ended,
     genres: (a.genres ?? []).filter(g => g.count > 0).map(g => ({ id: g.id, name: g.name, count: g.count })).sort((x, y) => y.count - x.count || x.name.localeCompare(y.name)),
-    spotify: match(/open\.spotify\.com\/artist\/([A-Za-z0-9]+)/),
-    wikidata: match(/wikidata\.org\/wiki\/(Q\d+)/),
+    spotify, wikidata,
     url: `https://musicbrainz.org/artist/${a.id}`,
   };
+}
+
+// MusicBrainz sometimes links several Spotify profiles to one artist (Flume has two; one is
+// empty, so nothing plays). Wikidata's Spotify ID (P1902) then decides, and it is also used
+// when MusicBrainz has none.
+async function chooseSpotify(ids, wikidata, signal) {
+  if (ids.length === 1 || !wikidata) return ids[0] ?? null;
+  try {
+    const data = await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${wikidata}&props=claims&format=json&origin=*`, { signal }).then(r => r.json());
+    const fromWikidata = (data.entities?.[wikidata]?.claims?.P1902 ?? []).map(c => c.mainsnak?.datavalue?.value).filter(Boolean);
+    return ids.find(id => fromWikidata.includes(id)) ?? ids[0] ?? fromWikidata[0] ?? null;
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    return ids[0] ?? null;
+  }
 }
 
 /** Opening of the artist's English Wikipedia article, found through Wikidata. */

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { layoutArtist } from '../artist-side.js';
+import { artistQuery, rankArtists } from '../artist.js';
 import { realModel } from './helpers.mjs';
 
 const model = realModel();
@@ -49,4 +50,17 @@ test('single-vote genres are left out, unless that would leave nothing', () => {
   const weak = layoutArtist(model, { id: 'z', name: 'Unknown', genres: [tag('house', 1), tag('techno', 1)] });
   assert.equal(weak.nodes.length, 2, 'all single votes: keep them');
   assert.equal(weak.hidden, 0);
+});
+
+test('artist search forgives typos and puts well-known artists first', () => {
+  const q = artistQuery('radiohed');
+  assert(q.includes('artist:"radiohed"') && q.includes('radiohed*') && q.includes('radiohed~'));
+  assert(!artistQuery('a:b (c)').includes(':b'), 'Lucene special characters are removed');
+  const ranked = rankArtists([
+    { name: 'Radio Head Band', score: 100, listens: 300 },
+    { name: 'Radiohead', score: 92, listens: 134000000 },
+  ]);
+  assert.equal(ranked[0].name, 'Radiohead', 'a much more listened-to artist beats a slightly better name match');
+  const exact = rankArtists([{ name: 'Flume', score: 100, listens: 9000000 }, { name: 'Flumé', score: 80, listens: 2000 }]);
+  assert.equal(exact[0].name, 'Flume');
 });
