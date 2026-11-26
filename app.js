@@ -388,14 +388,26 @@ const panelWanted = () => (view?.centerOnSelect && layout?.mode === 'focus' || l
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The part of the chart the drawing is fitted into: all of it, or left of the window.
 function chartArea() {
-  return panel.open ? { x: 0, width: panelRect().x0 - 12 } : { x: 0, width: container.clientWidth };
+  return panel.open ? { x: 0, width: Math.min(container.clientWidth, panelRect().x0) - 12 } : { x: 0, width: container.clientWidth };
 }
-function panelRect() {   // in container coordinates
-  const W = container.clientWidth, H = container.clientHeight, m = PANEL.margin;
+// The window's place, measured on the chart frame (not the chart area, which shrinks to
+// the space left of the window while it is open).
+const frame = container.parentElement;
+function panelRect() {   // in chart-area coordinates (the chart area starts at the frame's left edge)
+  const W = frame.clientWidth, H = container.clientHeight, m = PANEL.margin;
   return { x0: Math.round(W * PANEL.left), x1: W - m, y0: m, y1: H - m };
+}
+// While the window is open the chart area ends where the window begins, so zooming and
+// scrolling stay on the left and nothing slides under the window.
+function setChartBeside(on) {
+  const width = on ? `${panelRect().x0}px` : '';
+  if (container.style.width === width) return;
+  container.style.width = width;
+  if (layout) applyTransform();
 }
 function closePanel() {
   panel.open = false; panel.animating = false;
+  setChartBeside(false);
   $('callout').replaceChildren(); $('genre-panel').hidden = true;
   $('genre-panel').replaceChildren(); delete $('genre-panel').dataset.shown;   // also stops a playing Spotify player
   world?.querySelector('.callout-link')?.remove();
@@ -405,10 +417,11 @@ async function openPanel() {
   const from = fitted();
   panel.animating = !reducedMotion();   // set first: resetView would draw the finished outline
   panel.open = true; resetView();      // fits into the left area and sets the end camera
-  if (!panel.animating) { drawCallout(false); return fillPanel(false, true); }   // reduced motion: still an arrival
+  if (!panel.animating) { setChartBeside(true); drawCallout(false); return fillPanel(false, true); }   // reduced motion: still an arrival
   const pan = moveCamera(from, fitted(), PANEL.pan, 'cubic-bezier(.7,0,.3,1)');
   await done(pan); pan.cancel();
   if (!panel.open) return;
+  setChartBeside(true);   // after the pan: the record is already left of the window
   await drawCallout(true);
   if (!panel.open) return;
   panel.animating = false;
@@ -432,7 +445,7 @@ function fillPanel(animated, arrival = animated) {
 function drawCallout(animated) {
   const svg = $('callout'), box = $('genre-panel'), r = panelRect();
   for (const el of [svg, box]) Object.assign(el.style, { left: `${container.offsetLeft}px`, top: `${container.offsetTop}px` });
-  Object.assign(svg.style, { width: `${container.clientWidth}px`, height: `${container.clientHeight}px` });
+  Object.assign(svg.style, { width: `${frame.clientWidth}px`, height: `${container.clientHeight}px` });
   Object.assign(box.style, { left: `${container.offsetLeft + r.x0}px`, top: `${container.offsetTop + r.y0}px`, width: `${r.x1 - r.x0}px`, height: `${r.y1 - r.y0}px` });
   box.hidden = false;
   // Centre genre on screen.
@@ -460,7 +473,7 @@ function drawCallout(animated) {
   return Promise.all([draw(paths[0], PANEL.line, 'cubic-bezier(.4,0,.6,1)'),
     draw(paths[1], PANEL.outline, 'cubic-bezier(.3,0,.3,1)', PANEL.line), draw(paths[2], PANEL.outline, 'cubic-bezier(.3,0,.3,1)', PANEL.line)]);
 }
-window.addEventListener('resize', () => { if (panel.open && layout) resetView(); });
+window.addEventListener('resize', () => { if (panel.open && layout) { if (!panel.animating) setChartBeside(true); resetView(); } });
 container.addEventListener('scroll', () => { if (panel.open && !panel.animating) drawCallout(false); });
 
 // Clicks in the chart and on the trail travel with the same camera moves as a search
@@ -566,7 +579,7 @@ function render() {
   $('data-note-text').innerHTML = view.note(graph, layout, state);
   $('connection-legend').innerHTML = view.legend; $('chart-title').textContent = view.title;
 
-  panel.open = panelWanted(); if (!panel.open) closePanel();
+  panel.open = panelWanted(); if (!panel.open) closePanel(); else if (!panel.animating) setChartBeside(true);
   drawChart(); updateBreadcrumb(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); resetView();
   if (panel.open) fillPanel(false);
 }
