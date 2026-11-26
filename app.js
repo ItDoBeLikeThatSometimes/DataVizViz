@@ -379,14 +379,17 @@ async function walkTo(id) {
   // Up: fold the neighbours into the centre, then zoom out of it inside the level above.
   const goUp = async (nextId, here) => {
     const c = layout.center, centreScreen = here ? dotRadius(here) * scale : 0;
+    // Promote the chart to its own GPU layer now, at normal size: the browser then keeps
+    // drawing it at that size, also the new level, instead of at the enlarged start of the
+    // zoom-out (up to 3.5×, many times the pixels).
+    prepareGpuLayer();
     const folding = [...world.querySelectorAll('.radial-node')].filter(el => el.dataset.id !== here);
     const from = folding.map(el => getComputedStyle(el).transform);   // all reads first (see fadeMarks)
     const edges = fadeMarks(el => el.classList.contains('radial-node'), 0, WALK.fold * .6);
     const folds = folding.map((el, i) => done(el.animate([{ transform: from[i], opacity: 1 }, { transform: `translate(${c.x}px, ${c.y}px)`, opacity: 0 }], { duration: WALK.fold, easing: EASE.in, fill: 'forwards' })));
     world.querySelector(`.radial-node[data-id="${CSS.escape(here)}"] .graph-label`)?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.fold, fill: 'forwards' });
-    await Promise.all([...folds, edges]);
-    if (walk !== w) return;
-    prepareGpuLayer();   // its own layer before the new level is drawn into it
+    await Promise.race([Promise.all([...folds, edges]), sleep(WALK.fold + 400)]);   // a tab that draws no frames still moves on
+    if (walk !== w) return releaseGpu();
     draw(nextId, { keep: here, mode: 'still' });
     const old = here && layout.byId.get(here), r = here ? dotRadius(here) : 0;
     if (old && r) await gpuZoomOut(centreScreen / r, old.x, old.y, WALK.zoomOut, () => walk === w);
@@ -584,13 +587,23 @@ function showAllMatches(text) {
 
 // ---------------------------------------------------------------- render
 
+// Selections depend only on the filters, which stay the same while the drill-down travels,
+// so each step of a walk reuses them instead of scanning every genre again.
+const memoCache = new Map();
+function memo(name, filters, compute) {
+  const key = JSON.stringify(filters), hit = memoCache.get(name);
+  if (hit?.key === key) return hit.value;
+  const value = compute(); memoCache.set(name, { key, value });
+  return value;
+}
+
 function render() {
   syncControls();
   const filters = { families: [...state.families], query: state.query, focusId: state.focusId, sharedOnly: state.sharedOnly, hideImplied: state.hideImplied, influenceNeighbours: state.view === 'bundling' && state.influences };
-  graph = selectGraph(model, filters);
+  graph = memo('graph', filters, () => selectGraph(model, filters));
   view = state.artist ? artistView : VIEWS[state.view];   // side B replaces the chart while an artist is shown
   layout = view.layout(graph, { direction: state.direction, model, beta: state.beta, influences: state.influences, center: state.selectedId, families: [...state.families], query: state.query, artist: state.artist });
-  unconnected = selectUnconnected(model, filters);
+  unconnected = memo('unconnected', filters, () => selectUnconnected(model, filters));
   if (!isSelectable(state.selectedId)) state.selectedId = '';
   hoveredId = ''; $('tooltip').hidden = true;
 
@@ -684,13 +697,21 @@ function updateRecordOptions() {
   select.value = layout.byId.has(state.selectedId) ? state.selectedId : ''; select.disabled = !listed.length;
 }
 
+let unconnectedShown = null;   // the list the buttons were last built for
 function updateUnconnectedList() {
+  // Rebuilding hundreds of buttons on every step of a walk is wasted work: when the list is
+  // the same, only the pressed state changes.
+  if (unconnectedShown === unconnected) {
+    for (const b of $('unconnected-list').children) b.setAttribute('aria-pressed', String(b.dataset.id === state.selectedId));
+    return;
+  }
+  unconnectedShown = unconnected;
   const total = model.genres.filter(g => !g.connected).length;
   $('unconnected').hidden = !total;
   $('unconnected-count').textContent = unconnected.length === total ? `${total}` : `${unconnected.length} of ${total} shown`;
   $('unconnected-list').replaceChildren(...unconnected.map(g => {
     const button = document.createElement('button');
-    button.className = 'unconnected-genre'; button.setAttribute('aria-pressed', String(g.id === state.selectedId));
+    button.className = 'unconnected-genre'; button.dataset.id = g.id; button.setAttribute('aria-pressed', String(g.id === state.selectedId));
     button.innerHTML = `<span>${escapeHtml(g.name)}</span>${g.origins.length ? `<small>${escapeHtml(g.origins.join(', '))}</small>` : ''}`;
     button.addEventListener('click', () => { selectGenre(g.id); $('record-details').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
     return button;
