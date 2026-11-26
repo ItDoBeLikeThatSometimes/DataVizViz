@@ -250,7 +250,7 @@ function goToGenre(id) {
 //         the current neighbours fold into the centre genre, then the level above is drawn
 //         with the camera on that genre (same place, same size) and zooms out to fit.
 // Esc skips to the end; clicking anything stops the walk.
-const WALK = { pan: 450, zoomIn: 600, fold: 380, zoomOut: 850, pause: 420 };
+const WALK = { pan: 550, zoomIn: 600, fold: 380, zoomOut: 850, pause: 420 };
 const EASE = { inOut: 'cubic-bezier(.45,0,.55,1)', in: 'cubic-bezier(.55,0,.85,.35)', out: 'cubic-bezier(.15,.65,.35,1)' };
 let walk = null;
 // Stopping part-way redraws the current genre plainly (no zoomed camera or faded marks left).
@@ -284,28 +284,47 @@ function moveCamera(from, to, ms, easing) {
 // browser has finished drawing it.
 const GPU_MAX_ZOOM = 3.5;
 function prepareGpuLayer() { chart.style.transformOrigin = '0 0'; chart.style.willChange = 'transform'; container.classList.add('camera-moving'); }
-function gpuZoomOut(fromScale, fromX, fromY, ms, alive) {
-  const end = fitted(), c = layout.center;
-  fromScale = Math.min(fromScale, end.s * GPU_MAX_ZOOM);
-  const ease = t => 1 - Math.pow(1 - t, 3);   // ease-out, like EASE.out
+// A GPU camera move. Cameras are { s, x, y }: the scale and the world point at the centre
+// of the visible chart. The world keeps its fitted transform attribute; the <svg> element
+// is moved with a CSS transform on its own layer, so the chart is not redrawn per frame.
+// Scale changes geometrically and the centre point linearly (an even-feeling zoom). The
+// transform is left in place at the end (call releaseGpu); if the page draws no frames (a
+// background tab) the move jumps to its end after a timeout instead of waiting forever.
+const centreOf = cam => ({ s: cam.s, x: (container.scrollLeft + container.clientWidth / 2 - cam.x) / cam.s, y: (container.scrollTop + container.clientHeight / 2 - cam.y) / cam.s });
+function gpuMove(from, to, ms, ease, alive) {
+  const end = fitted();
   prepareGpuLayer();
-  const release = () => { chart.style.transform = ''; chart.style.willChange = ''; container.classList.remove('camera-moving'); };
   const place = e => {
-    const cam = camera(fromScale * Math.pow(end.s / fromScale, e), fromX + (c.x - fromX) * e, fromY + (c.y - fromY) * e);
+    const cam = camera(from.s * Math.pow(to.s / from.s, e), from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e);
     const r = cam.s / end.s;   // relative to the fitted world transform
     chart.style.transform = `translate(${cam.x - r * end.x}px, ${cam.y - r * end.y}px) scale(${r})`;
   };
-  place(0);   // before the first paint of the new level
+  place(0);   // before the next paint
   return new Promise(resolve => {
-    let start = 0;
+    let start = 0, finished = false;
+    const finish = () => { if (!finished) { finished = true; place(1); resolve(); } };
+    const fallback = setTimeout(finish, ms + 600);
     const frame = now => {
+      if (finished) return;
       const t = Math.min(1, (now - start) / ms);
-      if (!alive() || t >= 1) { release(); return resolve(); }
+      if (!alive() || t >= 1) { clearTimeout(fallback); return finish(); }
       place(ease(t));
       requestAnimationFrame(frame);
     };
-    requestAnimationFrame(() => requestAnimationFrame(now => { start = now; frame(now); }));
+    requestAnimationFrame(() => requestAnimationFrame(now => { start = now; frame(now); }));   // drawn before moving
   });
+}
+function releaseGpu() { chart.style.transform = ''; chart.style.willChange = ''; container.classList.remove('camera-moving'); }
+const EASE_FN = {
+  out: t => 1 - Math.pow(1 - t, 3),
+  in: t => t * t * t,
+  inOut: t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+};
+// Zoom out of a genre into the level above: from the old genre, enlarged, to the fitted view.
+async function gpuZoomOut(fromScale, fromX, fromY, ms, alive) {
+  const end = fitted();
+  await gpuMove({ s: Math.min(fromScale, end.s * GPU_MAX_ZOOM), x: fromX, y: fromY }, centreOf(end), ms, EASE_FN.out, alive);
+  releaseGpu();
 }
 const dotRadius = id => Number(world.querySelector(`.radial-node[data-id="${CSS.escape(id)}"] .node-dot`)?.getAttribute('r') || 0);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -332,17 +351,26 @@ async function walkTo(id) {
     if (!node) return draw(nextId, { keep: nextId, mode: 'expand' });   // not on screen
     const coming = layoutRadial(model, { center: nextId, families: [...state.families] });
     const endScale = CENTER_DOT * coming.emphasis * fitScale(coming.bounds) / dotRadius(nextId);
+    const alive = () => walk === w;
+    // Pan (GPU) while the rest fades: first dim everything but the genre, its link and the
+    // centre, then let all but the genre go. The fades finish during the pan, so the zoom
+    // that follows scales an image that no longer changes.
     view.highlight(world, layout, nextId);
     const link = el => [el.dataset.source, el.dataset.target].includes(nextId);
-    fadeMarks(el => el.dataset.id === nextId || el.dataset.id === here || link(el), .3, 300);
-    await done(moveCamera(fitted(), camera(scale, node.x, node.y), WALK.pan, EASE.inOut));
-    if (walk !== w) return;
-    const label = world.querySelector(`.radial-node[data-id="${CSS.escape(nextId)}"] .graph-label`);
-    label?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.zoomIn / 2, fill: 'forwards' });
-    fadeMarks(el => el.dataset.id === nextId, 0, WALK.zoomIn * .7);
-    await done(moveCamera(camera(scale, node.x, node.y), camera(endScale, node.x, node.y), WALK.zoomIn, EASE.in));
-    if (walk !== w) return;
-    draw(nextId, { keep: nextId, mode: 'expand' });
+    fadeMarks(el => el.dataset.id === nextId || el.dataset.id === here || link(el), .3, WALK.pan * .5);
+    setTimeout(() => {
+      if (!alive()) return;
+      fadeMarks(el => el.dataset.id === nextId, 0, WALK.pan * .45);
+      world.querySelector(`.radial-node[data-id="${CSS.escape(nextId)}"] .graph-label`)?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.pan * .45, fill: 'forwards' });
+    }, WALK.pan * .5);
+    const target = { s: scale, x: node.x, y: node.y };
+    await gpuMove(centreOf(fitted()), target, WALK.pan, EASE_FN.inOut, alive);
+    if (!alive()) return releaseGpu();
+    // Zoom (GPU) straight into the genre until its dot matches the coming centre dot.
+    await gpuMove(target, { ...target, s: endScale }, WALK.zoomIn, EASE_FN.in, alive);
+    if (!alive()) return releaseGpu();
+    draw(nextId, { keep: nextId, mode: 'expand' });   // the new level, at the same camera…
+    releaseGpu();                                      // …so dropping the zoomed image does not jump
     // The new centre sits mid-screen at fit already; only a clamped fit needs a nudge.
     const settle = moveCamera(camera(scale, layout.center.x, layout.center.y), fitted(), 400, EASE.out);
     await done(settle); settle.cancel();
