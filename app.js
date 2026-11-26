@@ -377,7 +377,40 @@ async function walkTo(id) {
   };
 
   // Up: fold the neighbours into the centre, then zoom out of it inside the level above.
+  // Up to a genre on screen: pan to it first (as when diving in), then draw the level above
+  // around it and pull the camera back. Its dot starts at the size it had and grows to a
+  // centre dot as the camera zooms out, so it never jumps.
+  const goUpTo = async (nextId, here, node) => {
+    const alive = () => walk === w;
+    prepareGpuLayer();
+    view.highlight(world, layout, nextId);
+    const link = el => [el.dataset.source, el.dataset.target].includes(nextId);
+    fadeMarks(el => el.dataset.id === nextId || el.dataset.id === here || link(el), .3, WALK.pan * .5);
+    setTimeout(() => {
+      if (!alive()) return;
+      fadeMarks(el => el.dataset.id === nextId, 0, WALK.pan * .45);
+      world.querySelector(`.radial-node[data-id="${CSS.escape(nextId)}"] .graph-label`)?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.pan * .45, fill: 'forwards' });
+    }, WALK.pan * .5);
+    const before = dotRadius(nextId) * scale;   // its size on screen
+    await gpuMove(centreOf(fitted()), { s: scale, x: node.x, y: node.y }, WALK.pan, EASE_FN.inOut, alive);
+    if (!alive()) return releaseGpu();
+    draw(nextId, { keep: nextId, mode: 'still' });
+    releaseGpu(); prepareGpuLayer();
+    const c = layout.center, end = fitted(), radius = dotRadius(nextId);
+    const start = Math.min(end.s * GPU_MAX_ZOOM, Math.max(end.s * 1.6, before / radius));
+    const grow = before / (radius * start);   // < 1: the dot starts at its old size
+    const dot = world.querySelector('.radial-center .node-dot');
+    if (dot && grow < 0.98) {
+      dot.style.transformBox = 'fill-box'; dot.style.transformOrigin = 'center';
+      dot.animate([{ transform: `scale(${grow})` }, { transform: 'scale(1)' }], { duration: WALK.zoomOut, easing: 'cubic-bezier(.15,.65,.35,1)' });
+    }
+    await gpuZoomOut(start, c.x, c.y, WALK.zoomOut, alive);
+  };
+
   const goUp = async (nextId, here) => {
+    const target = nextId && layout.byId.get(nextId);
+    if (target) return goUpTo(nextId, here, target);
+    // Out to the overview (no dot to pan to): fold into the current genre and pull back.
     const c = layout.center, centreScreen = here ? dotRadius(here) * scale : 0;
     // Promote the chart to its own GPU layer now, at normal size: the browser then keeps
     // drawing it at that size, also the new level, instead of at the enlarged start of the
