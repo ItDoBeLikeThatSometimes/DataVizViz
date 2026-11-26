@@ -601,7 +601,8 @@ function resetView() {
   scale = fitScale();
   applyTransform(); container.scrollTop = 0; container.scrollLeft = 0;
 }
-const clampScale = value => Math.max(view.minScale ?? .85, Math.min(2.5, value));
+const MAX_ZOOM = 5;   // dense rings need room to read every label
+const clampScale = value => Math.max(view.minScale ?? .85, Math.min(MAX_ZOOM, value));
 function zoomAt(factor, x = container.clientWidth / 2, y = container.clientHeight / 2) {
   if (!layout) return;
   const worldX = (container.scrollLeft + x - viewOffset.x) / scale, worldY = (container.scrollTop + y - viewOffset.y) / scale;
@@ -729,10 +730,20 @@ function showTooltip(event, target) {
 // ---------------------------------------------------------------- pointer and keyboard
 
 let drag = null, dragged = false;
+// Zoom on the chart: a mouse wheel and a trackpad pinch (which browsers send as a wheel
+// event with ctrlKey) zoom around the cursor; two-finger trackpad scrolling pans the chart.
+// A mouse wheel moves in whole notches (deltaMode lines/pages, or steps of 50 px or more
+// with no sideways part); a trackpad sends many small, often fractional, steps.
+const isMouseWheel = event => event.deltaMode !== 0 || (Number.isInteger(event.deltaY) && Math.abs(event.deltaY) >= 50 && event.deltaX === 0);
 container.addEventListener('wheel', event => {
-  if (!(event.ctrlKey || event.metaKey) || !layout) return;
-  event.preventDefault(); const rect = container.getBoundingClientRect();
-  zoomAt(Math.exp(-Math.max(-150, Math.min(150, event.deltaY)) * .002), event.clientX - rect.left, event.clientY - rect.top);
+  if (!layout) return;
+  const pinch = event.ctrlKey || event.metaKey;
+  if (!pinch && !isMouseWheel(event)) return;   // trackpad scrolling: let the chart pan
+  event.preventDefault();
+  const rect = container.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
+  // A wheel notch (with or without Ctrl) zooms 1.2×; a pinch zooms smoothly with its small steps.
+  const factor = isMouseWheel(event) ? (event.deltaY < 0 ? 1.2 : 1 / 1.2) : Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) * .01);
+  zoomAt(factor, x, y);
 }, { passive: false });
 chart.addEventListener('mousedown', event => {
   if (event.button !== 0) return;
