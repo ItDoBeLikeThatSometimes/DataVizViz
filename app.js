@@ -309,6 +309,24 @@ async function gpuZoomOut(fromScale, fromX, fromY, ms, alive) {
 }
 const dotRadius = id => Number(world.querySelector(`.radial-node[data-id="${CSS.escape(id)}"] .node-dot`)?.getAttribute('r') || 0);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// After a dive the new level opens out of its centre genre. Every genre moving outward from
+// the centre by the same factor is the same as the whole chart growing from the centre, so
+// the level is drawn once, in place, and the chart is scaled up from the centre on the GPU
+// while it fades in (no redraw per frame, however many genres). The centre genre waits on
+// the effects layer, so it keeps its size; the record fades in under it.
+const EXPAND = { ms: 650, from: 0.25 };
+async function expandLevel(keepId, alive) {
+  if (reducedMotion()) return;
+  const ox = viewOffset.x + layout.center.x * scale, oy = viewOffset.y + layout.center.y * scale;
+  lift([world.querySelector(`.radial-node[data-id="${CSS.escape(keepId)}"]`)]);
+  chart.style.transformOrigin = `${ox}px ${oy}px`; chart.style.willChange = 'transform, opacity';
+  const grow = chart.animate([{ transform: `scale(${EXPAND.from})`, opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: EXPAND.ms, easing: 'cubic-bezier(.2,.75,.2,1)' });
+  recordBox.animate([{ opacity: 0 }, { opacity: 1 }], { duration: EXPAND.ms });
+  await Promise.race([done(grow), sleep(EXPAND.ms + 400)]);   // a tab that draws no frames still moves on
+  grow.cancel();
+  chart.style.transformOrigin = ''; chart.style.willChange = '';
+  if (alive()) fxClear();
+}
 // While the camera pans to the next genre, everything else fades: first all but the genre,
 // its link to the centre and the centre itself dim, then all but the genre go, its label
 // too. The genre, the centre and their link are copied to the effects layer and the chart
@@ -348,7 +366,7 @@ async function walkTo(id) {
   // Down: pan, then zoom into the next genre until its dot matches the coming centre dot.
   const goDown = async (nextId, here) => {
     const node = layout.byId.get(nextId);
-    if (!node) return draw(nextId, { keep: nextId, mode: 'expand' });   // not on screen
+    if (!node) { draw(nextId, { keep: nextId, mode: 'still' }); return expandLevel(nextId, alive); }   // not on screen
     const coming = layoutRadial(model, { center: nextId, families: [...state.families] });
     const endScale = CENTER_DOT * coming.emphasis * fitScale(coming.bounds) / dotRadius(nextId);
     const alive = () => walk === w;
@@ -362,11 +380,13 @@ async function walkTo(id) {
     // Zoom (GPU) straight into the genre until its dot matches the coming centre dot.
     await gpuMove(target, { ...target, s: endScale }, WALK.zoomIn, EASE_FN.in, alive);
     if (!alive()) return releaseGpu();
-    draw(nextId, { keep: nextId, mode: 'expand' });   // the new level, at the same camera…
-    releaseGpu();                                      // …so dropping the zoomed image does not jump
+    draw(nextId, { keep: nextId, mode: 'still' });   // the new level, at the same camera…
+    releaseGpu();                                     // …so dropping the zoomed image does not jump
+    const opening = expandLevel(nextId, alive);
     // The new centre sits mid-screen at fit already; only a clamped fit needs a nudge.
     const at = { s: scale, x: layout.center.x, y: layout.center.y }, end = centreOf(fitted());
     if (Math.hypot(at.x - end.x, at.y - end.y) * scale > 1) { await gpuMove(at, end, 400, EASE_FN.out, alive); releaseGpu(); }
+    await opening;
   };
 
   // Up to a genre whose view shows the current one (its parent, a fusion component, an
@@ -472,7 +492,7 @@ function closePanel() {
   $('callout').replaceChildren(); $('genre-panel').hidden = true;
   $('genre-panel').getAnimations().forEach(a => a.cancel());   // e.g. the faded-out end of a close
   $('genre-panel').replaceChildren(); delete $('genre-panel').dataset.shown;   // also stops a playing Spotify player
-  world?.querySelector('.callout-link')?.remove();
+  world?.querySelector('.callout-link')?.remove(); fxWorld.querySelector('.callout-link')?.remove();
 }
 // Pan from the centred view to the left area, then draw the line and the outline.
 // start: a camera ({ s, x, y }, the world point at the centre) to pan from instead, held by
@@ -523,14 +543,17 @@ function drawCallout(animated) {
   // links' dots and labels, so it never covers a genre; it is converted to world units.
   // The window outline stays in the overlay on top.
   const toWorld = (x, y) => `${(x + container.scrollLeft - viewOffset.x) / scale},${(y + container.scrollTop - viewOffset.y) / scale}`;
-  world.querySelector('.callout-link')?.remove();
+  world.querySelector('.callout-link')?.remove(); fxWorld.querySelector('.callout-link')?.remove();
   // It starts at the rim of the centre dot (side A) or, on side B, just outside the band of
   // family names around the paper label, so it never runs through a name.
   const rim = ((layout.mode === 'artist' ? layout.rIn - 28 : CENTER_DOT * (layout.emphasis ?? 1)) ?? 0) * scale + 3;
   const dir = rise > 0 ? [Math.SQRT1_2, -Math.SQRT1_2] : [1, 0];
   const sx = cx + dir[0] * Math.min(rim, rise > 0 ? rise * Math.SQRT2 : r.x0 - cx), sy = cy + dir[1] * Math.min(rim, rise > 0 ? rise * Math.SQRT2 : r.x0 - cx);
   const link = svgElement('path', { class: 'callout-link', d: `M${toWorld(sx, sy)} L${toWorld(cx + rise, joinY)} L${toWorld(r.x0, joinY)}`, 'stroke-width': 2 / scale });
-  world.insertBefore(link, world.querySelector('.nodes'));
+  // While it is being drawn it sits on the effects layer (drawing it inside the chart would
+  // redraw every genre each frame); once drawn it moves under the genres' dots and labels.
+  const settle = () => { if (link.isConnected) world.insertBefore(link, world.querySelector('.nodes')); };
+  if (animated) fxWorld.append(link); else settle();
   const paths = [link, ...[
     `M${r.x0},${joinY} V${r.y0} H${r.x1} V${mid}`,                             // up, across the top, half down
     `M${r.x0},${joinY} V${r.y1} H${r.x1} V${mid}`,                             // down, across the bottom, half up
@@ -542,7 +565,7 @@ function drawCallout(animated) {
     path.style.strokeDasharray = `${length}`;
     return done(path.animate([{ strokeDashoffset: length }, { strokeDashoffset: 0 }], { duration: ms, delay, easing, fill: 'backwards' }));
   };
-  return Promise.all([draw(paths[0], PANEL.line, 'cubic-bezier(.4,0,.6,1)'),
+  return Promise.all([draw(paths[0], PANEL.line, 'cubic-bezier(.4,0,.6,1)').then(settle),
     draw(paths[1], PANEL.outline, 'cubic-bezier(.3,0,.3,1)', PANEL.line), draw(paths[2], PANEL.outline, 'cubic-bezier(.3,0,.3,1)', PANEL.line)]);
 }
 window.addEventListener('resize', () => { if (panel.open && layout) { if (!panel.animating) setChartBeside(true); resetView(); } });
