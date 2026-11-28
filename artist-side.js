@@ -84,15 +84,25 @@ export const artistView = {
     const { x: cx, y: cy } = layout.center, k = layout.emphasis;
     world.append(drawVinyl(defs, layout, model));
     const guides = svgElement('g', { class: 'artist-guides' });
-    // Family slices: a faint wedge per family with its name inside.
-    for (const s of layout.slices) {
+    // Family slices: a faint wedge per family, its name curved along the band between the
+    // paper label's run-out and the wedge, where no genre dot (nearest at rIn) or the
+    // artist's name (on the paper label) can reach it. Names read left to right: along the
+    // top of the band in the upper half, along its bottom in the lower half. A name that
+    // does not fit its slice is left out (the slice's genres and the legend still name it).
+    const famSize = 10.5 * Math.min(k, 1.25), famR = (layout.vinyl.labelR + 10 * k + layout.rIn - 28) / 2;
+    layout.slices.forEach((s, i) => {
       guides.append(svgElement('path', { d: arcPath(cx, cy, layout.rIn - 28, layout.rOut + 26, s.start, s.end), fill: s.color, 'fill-opacity': 0.07, stroke: s.color, 'stroke-opacity': 0.35, 'stroke-width': 1 }));
-      if (s.end - s.start > 0.32) {
-        const a = (s.start + s.end) / 2, r = layout.rIn - 13;   // inside the slice, clear of the paper label
-        const t = svgElement('text', { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), class: 'artist-family', fill: s.color, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': 10.5 * k }, s.name.toUpperCase());
-        guides.append(t);
-      }
-    }
+      const name = s.name.toUpperCase(), span = Math.min(s.end - s.start, 2 * Math.PI - 0.2) - 0.08;
+      if (name.length * famSize * 0.72 > famR * span) return;
+      const mid = (s.start + s.end) / 2, lower = Math.sin(mid) > 0.2;
+      const [a0, a1] = lower ? [mid + span / 2, mid - span / 2] : [mid - span / 2, mid + span / 2];
+      const pt = a => `${cx + famR * Math.cos(a)},${cy + famR * Math.sin(a)}`;
+      const id = `artist-family-path-${i}`;
+      defs.append(svgElement('path', { id, d: `M${pt(a0)} A${famR},${famR} 0 ${span > Math.PI ? 1 : 0},${lower ? 0 : 1} ${pt(a1)}` }));
+      const t = svgElement('text', { class: 'artist-family', fill: s.color, 'font-size': famSize, 'dominant-baseline': 'middle' });
+      t.append(svgElement('textPath', { href: `#${id}`, startOffset: '50%', 'text-anchor': 'middle' }, name));
+      guides.append(t);
+    });
     // Vote scale: rings for the most and the fewest votes.
     const votes = n => `${n} ${n === 1 ? 'vote' : 'votes'}`;
     for (const [r, text] of layout.max === layout.min ? [[layout.rIn, votes(layout.max)]] : [[layout.rIn, votes(layout.max)], [layout.rOut, votes(layout.min)]]) {
@@ -115,8 +125,19 @@ export const artistView = {
       nodes.append(g);
     }
     world.append(nodes);
-    // The artist's name on the label.
-    const name = svgElement('text', { x: cx, y: cy + 2, class: 'artist-name', 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': Math.min(24, 300 / Math.max(6, layout.artist.name.length)) * k }, layout.artist.name);
+    // The artist's name on the paper label, sized to stay inside it (two lines for a long
+    // name with a space in it).
+    const fit = layout.vinyl.labelR * 1.6, words = layout.artist.name.split(' ');
+    const sizeFor = text => Math.min(24 * k, fit / (Math.max(4, text.length) * 0.55));
+    let lines = [layout.artist.name];
+    if (sizeFor(layout.artist.name) < 15 && words.length > 1) {
+      let best = 1;
+      for (let i = 1; i < words.length; i++) if (Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length) < Math.abs(words.slice(0, best).join(' ').length - words.slice(best).join(' ').length)) best = i;
+      lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+    }
+    const size = Math.min(...lines.map(sizeFor));
+    const name = svgElement('text', { x: cx, y: cy + 2 - (lines.length - 1) * size * 0.55, class: 'artist-name', 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': size });
+    lines.forEach((line, i) => name.append(svgElement('tspan', { x: cx, dy: i ? size * 1.1 : 0 }, line)));
     world.append(name);
     if (!layout.nodes.length) world.append(svgElement('text', { x: cx, y: cy + R_IN + 30, class: 'artist-empty', 'text-anchor': 'middle' }, 'No genres tagged in MusicBrainz yet'));
   },

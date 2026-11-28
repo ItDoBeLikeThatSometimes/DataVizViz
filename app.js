@@ -521,7 +521,12 @@ function drawCallout(animated) {
   // The window outline stays in the overlay on top.
   const toWorld = (x, y) => `${(x + container.scrollLeft - viewOffset.x) / scale},${(y + container.scrollTop - viewOffset.y) / scale}`;
   world.querySelector('.callout-link')?.remove();
-  const link = svgElement('path', { class: 'callout-link', d: `M${toWorld(cx, cy)} L${toWorld(cx + rise, joinY)} L${toWorld(r.x0, joinY)}`, 'stroke-width': 2 / scale });
+  // It starts at the rim of the centre dot (side A) or, on side B, just outside the band of
+  // family names around the paper label, so it never runs through a name.
+  const rim = ((layout.mode === 'artist' ? layout.rIn - 28 : CENTER_DOT * (layout.emphasis ?? 1)) ?? 0) * scale + 3;
+  const dir = rise > 0 ? [Math.SQRT1_2, -Math.SQRT1_2] : [1, 0];
+  const sx = cx + dir[0] * Math.min(rim, rise > 0 ? rise * Math.SQRT2 : r.x0 - cx), sy = cy + dir[1] * Math.min(rim, rise > 0 ? rise * Math.SQRT2 : r.x0 - cx);
+  const link = svgElement('path', { class: 'callout-link', d: `M${toWorld(sx, sy)} L${toWorld(cx + rise, joinY)} L${toWorld(r.x0, joinY)}`, 'stroke-width': 2 / scale });
   world.insertBefore(link, world.querySelector('.nodes'));
   const paths = [link, ...[
     `M${r.x0},${joinY} V${r.y0} H${r.x1} V${mid}`,                             // up, across the top, half down
