@@ -189,6 +189,9 @@ export const radialView = {
       if (n.id === HOME_ID) { nodes.append(homeNode(n, k, model)); moves.push([nodes.lastChild, n]); continue; }
       const g = n.genre, isCenter = n.ring === 0, left = Math.cos(n.angle) < -1e-9, style = nodeStyle(g, layout, model, isCenter), color = style.color;
       const group = svgElement('g', { class: `graph-node radial-node${isCenter ? ' radial-center' : ''}`, 'data-id': g.id, transform: `translate(${n.x},${n.y})`, 'aria-hidden': 'true' });
+      // Relation mode without a centre (overview, search ring): every genre is grey, and
+      // hovering one shows it in its family colour (see highlight).
+      if (model.colorMode === 'relation' && !layout.focus) group.style.setProperty('--hue', model.colorOf(g));
       // Overview dots grow with branch size, capped so neighbours never overlap (the +N label gives the exact count).
       const size = layout.mode === 'overview' ? Math.min(7.5, 2.5 + Math.sqrt(familySize.get(g.id) || 1) * .45) * k : (isCenter ? CENTER_DOT : NODE_DOT) * k;
       group.append(svgElement('circle', { class: 'hit-area', r: Math.max(size + 6, 10), fill: 'transparent' }));
@@ -225,7 +228,10 @@ export const radialView = {
       path.style.opacity = on ? '1' : '.15';
       if (active && on) path.style.strokeOpacity = '1'; else path.style.strokeOpacity = '';
     }
-    for (const group of world.querySelectorAll('.radial-node')) group.classList.toggle('selected-node', group.dataset.id === id);
+    for (const group of world.querySelectorAll('.radial-node')) {
+      group.classList.toggle('selected-node', group.dataset.id === id);
+      if (group.style.getPropertyValue('--hue')) group.classList.toggle('hue-on', group.dataset.id === id);
+    }
   },
 };
 

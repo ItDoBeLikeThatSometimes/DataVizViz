@@ -310,3 +310,6 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .chart-heading .search-box svg { width:16px; height:16px; stroke:var(--gold); stroke-width:1.6; }
 .chart-heading .search-box input { width:100%; font-size:14px; letter-spacing:0; padding:2px 0; outline:none; }
 .chart-heading .search-results { left:0; right:auto; }
+/* Same family vs other, overview: the hovered genre shows its family colour. */
+.radial-node.hue-on .node-dot { fill:var(--hue); stroke:var(--hue); }
+.radial-node.hue-on .graph-label { fill:var(--hue); }
