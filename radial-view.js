@@ -6,7 +6,7 @@ import { NO_PARENT_FAMILY, OTHER_COLOR } from './genres.js';
 import { svgElement } from './svg.js';
 
 // Arrow colours: amber into the centre genre, teal out of it (original colours). In the
-// colour-blind safe and relation modes direction is told by lightness instead, so it never
+// relation mode (colour-blind safe) direction is told by lightness instead, so it never
 // looks like a family colour and survives every kind of colour blindness: light into the
 // centre, mid grey out of it.
 const ARROWS = { hue: { in: '#f0bd75', out: '#73d0c3' }, lightness: { in: '#ece6d6', out: '#8e9a8a' } };

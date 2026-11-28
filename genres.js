@@ -6,25 +6,21 @@ export const DATA_FILES = { genres: 'data/musicbrainz/genres.csv', relations: 'd
 export const NO_PARENT_FAMILY = '__no_parent';
 export const LINK_LABEL = { subgenre: 'Subgenre of', fusion: 'Fusion of (component genre)' };
 
-// Colours for top-level genres, in three selectable modes (the chart's Colours menu):
+// Colours for top-level genres, in two selectable modes (the chart's Colours menu):
 //   original  16 pastels cycled over the families by size. Lively, but hue cannot tell 114
 //             families apart, and several pairs merge for colour-blind (and some for all)
 //             viewers; colour is a secondary cue there, labels carry identity.
-//   safe      only the eight largest families (61% of the connected genres) get a colour;
-//             every other family shares a grey. The eight are the dataviz skill's
-//             categorical palette (dark-surface steps) in its validated order: on the
-//             overview ring every neighbouring pair stays apart for protan, deutan and
-//             tritan vision (OKLab ΔE ≥ 8.4) and for normal vision (≥ 15), checked with its
-//             validate_palette script against the record (#050605).
-//   relation  the drill-down colours only "same family as the centre genre" (its colour)
-//             against "another family" (grey), which needs no hue to tell apart. Elsewhere
-//             (filters, side B) the original colours are used.
-export const COLOR_MODES = ['original', 'safe', 'relation'];
+//   relation  colour-blind safe: the drill-down colours only "same family as the centre
+//             genre" (filled, its colour) against "another family" (hollow, grey), told
+//             apart by fill and lightness rather than hue. Elsewhere (filters, side B) the
+//             original colours are used.
+// (A palette of the eight largest families + grey, checked with the dataviz skill's
+// validator, was tried and dropped: it left most of the chart grey anyway.)
+export const COLOR_MODES = ['original', 'relation'];
 const PALETTES = {
   original: { colors: ['#edaa73', '#73d0c3', '#d8b4f8', '#ee8ca9', '#94c8f3', '#e1ca78', '#8fcf83', '#ef9b98', '#c9c9ef', '#d6b48c', '#9acacd', '#d0a9df', '#bacb82', '#f0bd75', '#7fb3df', '#d5a2b4'], cycle: true, other: '#9ca59b' },
-  safe: { colors: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767'], cycle: false, other: '#aab2a6' },
 };
-export const OTHER_COLOR = PALETTES.safe.other;   // "another family" in the relation mode
+export const OTHER_COLOR = '#aab2a6';   // "another family" in the relation mode
 
 const GENRE_COLUMNS = ['mbid', 'name', 'disambiguation', 'aliases', 'origin_areas', 'musicbrainz_url'];
 const RELATION_COLUMNS = ['genre_mbid', 'relation', 'related_mbid'];

@@ -1129,9 +1129,9 @@ function startHistory() {
 }
 
 // ---------------------------------------------------------------- colour modes
-// Original (lively, not colour-blind safe), colour-blind safe (eight validated family
-// colours + grey) and relation (same family as the centre vs another). See genres.js.
-const showColorMode = () => { $('color-mode-value').textContent = $('color-mode').selectedOptions[0]?.textContent ?? ''; };
+// Original (lively, not colour-blind safe) and relation (same family as the centre vs
+// another; colour-blind safe). See genres.js.
+const showColorMode = () => { const o = $('color-mode').selectedOptions[0]; $('color-mode-value').textContent = o?.dataset.short ?? o?.textContent ?? ''; };
 function setColorMode(mode) {
   stopWalk();
   model.setColorMode(mode);

@@ -47,7 +47,7 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
 - Every link has an arrowhead (parent → subgenre, component → fusion genre, influencer →
   influenced): solid for subgenre, dashed for fusion, dotted for influence; amber arrows
   point into the centre genre, teal arrows out of it (light and grey in the colour-blind safe
-  modes). Hover a link for the relation.
+  mode). Hover a link for the relation.
 - A genre with nothing above it gets an **All genres** node in the parent slot, a small gold
   record with no link (a way back, not a MusicBrainz relation).
 - The rings sit on a vinyl record (decoration only; each ring is a smooth track gap in the
@@ -124,11 +124,11 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   Home / 0 reset, Escape clears the selection. **Export SVG** downloads the drawing.
 - **Colours** (menu at the top right of the chart): colour is a secondary cue (every genre is
   labelled, and hue cannot tell 114 families apart). *Original*: 16 pastels cycled over the
-  families, lively but not colour-blind safe. *Colour-blind safe*: the eight largest families
-  (61% of the genres) get the dataviz skill's validated palette, all others a grey, and arrow
-  direction is shown by lightness; every neighbouring pair on the ring stays apart for
-  protan, deutan and tritan vision. *Same family vs other*: the drill-down only shows whether
-  a genre shares the centre genre's family (filled, in its colour) or not (hollow, grey).
+  families, lively but not colour-blind safe. *Same family vs other (colour-blind safe)*: the
+  drill-down only shows whether a genre shares the centre genre's family (filled, in its
+  colour) or not (hollow, grey), and arrow direction is shown by lightness, so nothing relies
+  on telling hues apart; in the overview, hovering a genre shows its family colour. (A palette
+  of the eight largest families + grey was tried and dropped: it left most of the chart grey.)
   The choice is remembered per browser.
 - **Magnifier** (button at the top right of the chart, or **M**): a lens follows the pointer
   and enlarges the chart under it (1.25–4×, slider or Ctrl + scroll). With it on, a click
