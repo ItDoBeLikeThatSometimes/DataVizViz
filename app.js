@@ -395,11 +395,23 @@ async function walkTo(id) {
 
   // Down: pan, then zoom into the next genre until its dot matches the coming centre dot.
   const goDown = async (nextId, here) => {
+    const alive = () => walk === w;
     const node = layout.byId.get(nextId);
-    if (!node) { draw(nextId, { keep: nextId, mode: 'still' }); return expandLevel(nextId, alive); }   // not on screen
+    if (!node) {
+      // Not on screen (e.g. a genre without subgenre or fusion links, which the overview
+      // does not show): with no dot to aim at, the camera dives into the record's centre
+      // while this level fades, and the new level opens out of the centre.
+      const c = { s: scale, x: layout.center.x, y: layout.center.y };
+      prepareGpuLayer();
+      fadeChart([{ opacity: 1 }, { opacity: 0 }], WALK.zoomIn * 0.8);
+      await gpuMove(centreOf(fitted()), { ...c, s: scale * GPU_MAX_ZOOM * 0.6 }, WALK.zoomIn, EASE_FN.in, alive);
+      if (!alive()) return releaseGpu();
+      draw(nextId, { keep: nextId, mode: 'still' });
+      releaseGpu();
+      return expandLevel(nextId, alive);
+    }
     const coming = layoutRadial(model, { center: nextId, families: [...state.families] });
     const endScale = CENTER_DOT * coming.emphasis * fitScale(coming.bounds) / dotRadius(nextId);
-    const alive = () => walk === w;
     // Pan (GPU) while the rest fades: first dim everything but the genre, its link and the
     // centre, then let all but the genre go. The fades finish during the pan, so the zoom
     // that follows scales an image that no longer changes.
