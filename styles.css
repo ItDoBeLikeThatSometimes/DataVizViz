@@ -296,3 +296,11 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .family-filters.collapsed { -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fade,30px)),transparent); mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fade,30px)),transparent); }
 .family-more { margin-top:-10px; background:none; border:0; padding:2px 0; color:var(--gold); font-size:12px; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
 .family-more[hidden] { display:none; }
+/* Search sits in the chart's header bar: part of the visualization, and easy to spot. */
+.chart-heading .search-combo { flex:0 1 420px; margin-left:26px; }
+.chart-heading .search-box { padding:8px 16px; border:1px solid #b5a47c88; border-radius:20px; background:#0f1411; transition:border-color .15s, box-shadow .15s; }
+.chart-heading .search-box:hover { border-color:var(--gold); }
+.chart-heading .search-box:focus-within { border-color:var(--gold); box-shadow:0 0 0 3px #b5a47c2e; }
+.chart-heading .search-box svg { width:16px; height:16px; stroke:var(--gold); stroke-width:1.6; }
+.chart-heading .search-box input { width:100%; font-size:14px; letter-spacing:0; padding:2px 0; outline:none; }
+.chart-heading .search-results { left:0; right:auto; }

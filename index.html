@@ -39,9 +39,6 @@
           <div class="family-selection"><span>MAIN GENRES <span id="family-selection-count" aria-live="polite"></span></span><div><button id="select-all-families">All</button><button id="clear-families">Clear</button></div></div>
           <div id="family-filters" class="family-filters" role="group" aria-label="Genre families"></div>
           <button id="family-more" class="family-more" aria-expanded="false" aria-controls="family-filters" hidden></button>
-          <div class="secondary-filters">
-            <div class="search-combo"><label class="search-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="search" type="search" placeholder="Find a genre or artist…" autocomplete="off" spellcheck="false" aria-label="Search genres and artists" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results"></label><div id="search-results" class="search-results" role="listbox" aria-label="Matching genres and artists" hidden></div></div>
-          </div>
         </div>
 
         <div class="chart-guidance-row"><p id="chart-guidance" class="chart-guidance">Click a genre to move it to the centre: its parents, subgenres and influences gather around it. +N shows how many branches lie below a genre. Search also matches aliases and origin areas.</p></div>
@@ -50,7 +47,7 @@
           <div class="history-nav" role="group" aria-label="History"><button id="nav-back" title="Back to the previous view (Alt + ←)" aria-label="Back" disabled>‹</button><button id="nav-forward" title="Forward (Alt + →)" aria-label="Forward" disabled>›</button></div>
           <nav id="breadcrumb" class="breadcrumb" aria-label="Position in the genre tree" hidden></nav>
         </div>
-        <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">RADIAL DRILL-DOWN</span></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
+        <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">RADIAL DRILL-DOWN</span></div><div class="search-combo"><label class="search-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="search" type="search" placeholder="Search genres and artists…  ( / )" autocomplete="off" spellcheck="false" aria-label="Search genres and artists" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results"></label><div id="search-results" class="search-results" role="listbox" aria-label="Matching genres and artists" hidden></div></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
         <div class="plot-frame">
           <div class="corner corner-tl" aria-hidden="true"></div><div class="corner corner-tr" aria-hidden="true"></div><div class="corner corner-bl" aria-hidden="true"></div><div class="corner corner-br" aria-hidden="true"></div>
           <div id="chart-container" class="chart-container">

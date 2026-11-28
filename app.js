@@ -1058,6 +1058,12 @@ document.addEventListener('mouseup', event => {
   }
 });
 const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; pointer = null; moveLens(); $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
+// "/" jumps to the search box (unless typing somewhere already).
+document.addEventListener('keydown', event => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  event.preventDefault(); $('search').focus({ preventScroll: true }); $('search').closest('.chart-heading').scrollIntoView({ block: 'nearest' });
+});
 window.addEventListener('blur', clearHover);
 chart.addEventListener('blur', () => chart.classList.remove('mouse-focus'));
 chart.addEventListener('mouseleave', event => { if (!event.relatedTarget?.closest?.('#lens-clip')) clearHover(); });
