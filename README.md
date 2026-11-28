@@ -115,7 +115,7 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   rather than drawn, filtered by search and main genres.
 - **Back and forward:** every view you arrive at (a genre, the overview, an artist's side B)
   is an entry in the browser's history. **‹ ›** left of the trail, the browser's own buttons,
-  Alt + ← / → and mouse back buttons travel back and forth with the usual animations, e.g.
+  Alt + ← / → and mouse back buttons jump straight back and forth (no walk or flip), e.g.
   genre → artist → back → another artist. Each view has its own address (`#/genre/<id>`,
   `#/artist/<id>`) that reopens it.
 - **Navigation:** a mouse wheel or trackpad pinch zooms at the pointer; drag or two-finger

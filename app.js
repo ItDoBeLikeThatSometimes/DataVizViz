@@ -636,7 +636,7 @@ function chartStatus(text, retry) {
   box.classList.toggle('loading', !retry);
   box.hidden = false;
 }
-async function showArtist(id, name) {
+async function showArtist(id, name, { instant = false } = {}) {
   closeSearch();
   artistRequest?.abort(); const request = artistRequest = new AbortController();
   chartStatus(`Loading ${name ?? 'artist'} from MusicBrainz…`);
@@ -655,7 +655,9 @@ async function showArtist(id, name) {
     artistSummary = summary;
     if (panel.open && !panel.animating) fillPanel(false);
   }).catch(() => {});
-  await flip(() => { state.artist = artist; state.selectedId = ''; state.query = ''; render(); });
+  const change = () => { state.artist = artist; state.selectedId = ''; state.query = ''; render(); };
+  if (!instant) return flip(change);
+  stopWalk(); closePanel(); change();   // back / forward: straight to side B, no flip
 }
 async function leaveArtist(id = '') {
   artistRequest?.abort();
@@ -1027,13 +1029,18 @@ function updateHistoryButtons() {
   $('nav-back').disabled = nav.index <= 0;
   $('nav-forward').disabled = nav.index >= nav.length - 1;
 }
-// Travel to a history entry (or an address typed or linked).
+// Go to a history entry (or an address typed or linked) directly, without walking or
+// flipping: the view is drawn in place, and the window opens at once.
 function goToEntry(key, name) {
   const [kind, id = ''] = key.split('/');
-  if (kind === 'artist' && id) { if (state.artist?.id !== id) showArtist(id, name || undefined); return; }
+  if (kind === 'artist' && id) { if (state.artist?.id !== id) showArtist(id, name || undefined, { instant: true }); return; }
   if (kind !== 'genre' || (id && !model.byId.has(id))) return;
-  if (state.artist) return leaveArtist(id);
-  if (id !== state.selectedId || state.query) travelTo(id);
+  if (!state.artist && id === state.selectedId && !state.query) return;
+  stopWalk(); artistRequest?.abort(); closePanel(); chartStatus('');
+  state.artist = null; artistSummary = null; state.query = ''; state.selectedId = id;
+  if (id) for (const f of model.byId.get(id).familyIds) state.families.add(f);   // keep it visible
+  radialView.entry = { keep: id, mode: 'still' };
+  render();
 }
 function startHistory() {
   const fromUrl = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
