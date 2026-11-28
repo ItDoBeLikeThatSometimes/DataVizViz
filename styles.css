@@ -290,3 +290,4 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .history-nav button { width:28px; height:26px; display:grid; place-items:center; background:#111613; border:1px solid #454f3b; border-radius:13px; color:#c7cdb7; font-size:17px; line-height:1; cursor:pointer; padding:0 0 2px; }
 .history-nav button:hover:not(:disabled) { background:#2d392b; color:var(--gold); border-color:var(--gold); }
 .history-nav button:disabled { opacity:.35; cursor:default; }
+#chart.mouse-focus { outline:none; }   /* the focus outline is for keyboard users */

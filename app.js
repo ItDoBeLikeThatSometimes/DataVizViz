@@ -443,7 +443,8 @@ const PANEL = { pan: 750, line: 420, outline: 650, left: 0.55, margin: 28 };
 const panel = { open: false, animating: false };
 let genreInfo = null;   // data/genre_info/genre_info.json, or null until loaded / if missing
 let genreTracks = null; // data/genre_info/genre_tracks.json: a genre-tagged album per genre
-const panelWanted = () => (view?.centerOnSelect && layout?.mode === 'focus' || layout?.mode === 'artist') && !walk && !flipping;
+let holdPanel = false;   // while a back / forward step swaps the view, the window waits
+const panelWanted = () => (view?.centerOnSelect && layout?.mode === 'focus' || layout?.mode === 'artist') && !walk && !flipping && !holdPanel;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The part of the chart the drawing is fitted into: all of it, or left of the window.
 let keepBeside = false;   // keep the chart left of the window while it is closed (during a flip)
@@ -656,8 +657,20 @@ async function showArtist(id, name, { instant = false } = {}) {
     if (panel.open && !panel.animating) fillPanel(false);
   }).catch(() => {});
   const change = () => { state.artist = artist; state.selectedId = ''; state.query = ''; render(); };
-  if (!instant) return flip(change);
-  stopWalk(); closePanel(); change();   // back / forward: straight to side B, no flip
+  return instant ? swapView(change) : flip(change);   // back / forward: no flip
+}
+// Back / forward: the new view replaces the old one where the record is (left of the window
+// if it was open, as during a flip), without walking or flipping; then the window opens
+// with its usual animation (and autoplay), or, with no window, the record glides back to
+// the middle.
+async function swapView(change) {
+  keepBeside = panel.open; holdPanel = true;
+  try { stopWalk(); closePanel(); chartStatus(''); change(); }
+  finally { holdPanel = false; }
+  const beside = keepBeside;
+  keepBeside = false;
+  if (panelWanted()) return openPanel();
+  if (beside) await recentre();
 }
 async function leaveArtist(id = '') {
   artistRequest?.abort();
@@ -968,7 +981,7 @@ container.addEventListener('wheel', event => {
 }, { passive: false });
 chart.addEventListener('mousedown', event => {
   if (event.button !== 0) return;
-  event.preventDefault(); chart.focus({ preventScroll: true }); dragged = false;
+  event.preventDefault(); chart.classList.add('mouse-focus'); chart.focus({ preventScroll: true }); dragged = false;   // no focus outline for a click
   drag = { x: event.clientX, y: event.clientY, left: container.scrollLeft, top: container.scrollTop };
 });
 document.addEventListener('mousemove', event => {
@@ -996,6 +1009,7 @@ document.addEventListener('mouseup', event => {
 });
 const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; pointer = null; moveLens(); $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
 window.addEventListener('blur', clearHover);
+chart.addEventListener('blur', () => chart.classList.remove('mouse-focus'));
 chart.addEventListener('mouseleave', event => { if (!event.relatedTarget?.closest?.('#lens-clip')) clearHover(); });
 chart.addEventListener('keydown', event => {
   if (!layout) return;
@@ -1012,43 +1026,41 @@ chart.addEventListener('keydown', event => {
 // Every view you arrive at (a genre, the overview, an artist's side B) is an entry in the
 // browser's history, so ‹ / › above the chart, the browser's back and forward buttons,
 // Alt + ← / → and mouse back buttons all travel back and forth with the usual animations.
-// Each entry has its own address (#/genre/<MusicBrainz ID>, #/artist/<ID>), so a view can
-// be linked to and reopened.
+// The address does not change, so reloading the page starts at the overview again.
 const nav = { index: 0, length: 1, started: false, passing: false };
 const viewKey = () => state.artist ? `artist/${state.artist.id}` : `genre/${state.selectedId}`;
-const viewUrl = key => key === 'genre/' ? location.pathname + location.search : `#/${key}`;
 function recordView() {
   if (!nav.started || nav.passing || walk || flipping || closing) return;
   const key = viewKey();
   if (history.state?.key === key) return updateHistoryButtons();
   nav.index = (history.state?.i ?? 0) + 1; nav.length = nav.index + 1;
-  history.pushState({ key, i: nav.index, name: state.artist?.name ?? '' }, '', viewUrl(key));
+  history.pushState({ key, i: nav.index, name: state.artist?.name ?? '' }, '');
   updateHistoryButtons();
 }
 function updateHistoryButtons() {
   $('nav-back').disabled = nav.index <= 0;
   $('nav-forward').disabled = nav.index >= nav.length - 1;
 }
-// Go to a history entry (or an address typed or linked) directly, without walking or
-// flipping: the view is drawn in place, and the window opens at once.
+// Go to a history entry directly, without walking or flipping (see swapView).
 function goToEntry(key, name) {
   const [kind, id = ''] = key.split('/');
   if (kind === 'artist' && id) { if (state.artist?.id !== id) showArtist(id, name || undefined, { instant: true }); return; }
   if (kind !== 'genre' || (id && !model.byId.has(id))) return;
   if (!state.artist && id === state.selectedId && !state.query) return;
-  stopWalk(); artistRequest?.abort(); closePanel(); chartStatus('');
-  state.artist = null; artistSummary = null; state.query = ''; state.selectedId = id;
-  if (id) for (const f of model.byId.get(id).familyIds) state.families.add(f);   // keep it visible
-  radialView.entry = { keep: id, mode: 'still' };
-  render();
+  artistRequest?.abort();
+  swapView(() => {
+    state.artist = null; artistSummary = null; state.query = ''; state.selectedId = id;
+    if (id) for (const f of model.byId.get(id).familyIds) state.families.add(f);   // keep it visible
+    radialView.entry = { keep: id, mode: 'still' };
+    render();
+  });
 }
 function startHistory() {
-  const fromUrl = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-  const key = /^(genre|artist)\/[0-9a-f-]*$/.test(fromUrl) ? fromUrl : 'genre/';
-  history.replaceState({ key, i: 0, name: '' }, '', viewUrl(key));
+  // A reload starts a new history at the overview (an address from an earlier version that
+  // still carries a #/genre/… part is cleaned up).
+  history.replaceState({ key: 'genre/', i: 0, name: '' }, '', location.pathname + location.search);
   nav.started = true;
   updateHistoryButtons();
-  if (key !== 'genre/') goToEntry(key);   // opened from a link: travel there
   window.addEventListener('popstate', event => {
     const entry = event.state;
     if (!entry?.key) return;
