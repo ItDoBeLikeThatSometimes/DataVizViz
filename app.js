@@ -829,6 +829,7 @@ function updateUnconnectedList() {
 // Trail from "All genres" down the first subgenre path to the selected genre.
 function updateBreadcrumb() {
   const nav = $('breadcrumb');
+  nav.hidden = false;
   if (state.artist) {
     nav.innerHTML = `<button data-id="">All genres</button><span aria-hidden="true">›</span><span aria-current="page">Side B: ${escapeHtml(state.artist.name)}</span>`;
     nav.querySelector('button').addEventListener('click', () => leaveArtist(''));
