@@ -31,7 +31,6 @@
 
       <section class="explorer" aria-label="Interactive music genre explorer">
         <div class="explorer-toolbar">
-                    <div id="connected-controls" class="connected-controls"><label>VIEW <select id="view-select" aria-label="Visualization"><option value="radial">Radial drill-down</option><option value="sugiyama">Layered (Sugiyama)</option><option value="bundling">Edge bundling (radial)</option></select></label><label data-view="sugiyama">LAYERS <select id="layer-direction" aria-label="Layer direction"><option value="down">Top → bottom</option><option value="right">Left → right</option></select></label><label data-view="bundling" title="Holten's bundling strength: 0 draws straight lines, 1 follows the subgenre tree exactly">BUNDLING <input id="bundle-strength" type="range" min="0" max="1" step="0.05" value="0.85" aria-label="Bundling strength"> <span id="bundle-strength-value">0.85</span></label><label data-view="bundling"><input id="show-influences" type="checkbox" checked> Influences</label><label data-view="sugiyama bundling"><input id="shared-only" type="checkbox" checked> Shared genres only</label><label data-view="sugiyama bundling" title="Hide a direct link when a longer path already connects the same genres, e.g. Rock → Indie Rock when Rock → Alternative Rock → Indie Rock exists"><input id="hide-implied" type="checkbox"> Hide implied links</label></div>
           <button id="reset" class="reset-button">↺ <span>Reset</span></button>
         </div>
         <p id="dataset-status" class="dataset-status" role="status" aria-live="polite">Loading MusicBrainz genres…</p>
@@ -44,10 +43,10 @@
           </div>
         </div>
 
-        <div class="chart-guidance-row"><p id="chart-guidance" class="chart-guidance">Click a genre to trace its parents and see its influences. + opens a genre's subgenres and fusions. Search also matches aliases and origin areas.</p></div>
+        <div class="chart-guidance-row"><p id="chart-guidance" class="chart-guidance">Click a genre to move it to the centre: its parents, subgenres and influences gather around it. +N shows how many branches lie below a genre. Search also matches aliases and origin areas.</p></div>
         <div id="connection-legend" class="connection-legend"></div>
         <nav id="breadcrumb" class="breadcrumb" aria-label="Position in the genre tree" hidden></nav>
-        <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">SUGIYAMA / LAYERED VIEW</span></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
+        <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">RADIAL DRILL-DOWN</span></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
         <div class="plot-frame">
           <div class="corner corner-tl" aria-hidden="true"></div><div class="corner corner-tr" aria-hidden="true"></div><div class="corner corner-bl" aria-hidden="true"></div><div class="corner corner-br" aria-hidden="true"></div>
           <div id="chart-container" class="chart-container">
@@ -74,14 +73,13 @@
 
         <div class="record-strip">
           <div class="record-browser"><label for="record-select">INSPECT A GENRE</label><select id="record-select" aria-label="Choose a visible genre to inspect"><option value="">Choose a genre…</option></select></div>
-          <span id="focus-status" class="focus-status" hidden></span><button id="clear-focus" class="text-link" hidden>Show all branches ↗</button>
         </div>
         <section id="record-details" class="record-details" aria-label="Selected genre details" hidden></section>
         <section id="unconnected" class="unconnected" aria-labelledby="unconnected-title" hidden><div class="unconnected-heading"><h2 id="unconnected-title" class="eyebrow">UNCONNECTED GENRES <span id="unconnected-count"></span></h2><p>These genres have no subgenre or fusion link in MusicBrainz, so they are listed here instead of drawn in the chart. Search and the main-genre selection filter this list too. Click a genre for its details.</p></div><div id="unconnected-list" class="unconnected-list"></div></section>
       </section>
 
       <section class="method-section" id="about-data" aria-label="About the data">
-        <details class="method-details"><summary>About the data <span aria-hidden="true">+</span></summary><div><p><strong>Source.</strong> All genres and links come from the official MusicBrainz database export of 21 November 2026, which is public domain (CC0). Nothing is inferred or added by hand; every genre links to its MusicBrainz page.</p><p><strong>Links.</strong> Solid arrows are <em>subgenre of</em> links, dashed arrows run from the genres a <em>fusion</em> genre combines, and dotted arrows are <em>influenced by</em> links. The radial drill-down and edge bundling draw influences; the layered view lists them in genre details, because they contain cycles that a layered drawing cannot show.</p><p><strong>Main genres.</strong> Each top-level genre that has subgenres forms a group; a fusion genre belongs to every group it combines. Genres with no link at all are listed below the chart.</p></div></details>
+        <details class="method-details"><summary>About the data <span aria-hidden="true">+</span></summary><div><p><strong>Source.</strong> All genres and links come from the official MusicBrainz database export of 21 November 2026, which is public domain (CC0). Nothing is inferred or added by hand; every genre links to its MusicBrainz page.</p><p><strong>Links.</strong> Solid arrows are <em>subgenre of</em> links, dashed arrows run from the genres a <em>fusion</em> genre combines, and dotted arrows are <em>influenced by</em> links. Around the centre genre, arrows into it are amber and arrows out of it are teal.</p><p><strong>Main genres.</strong> Each top-level genre that has subgenres forms a group; a fusion genre belongs to every group it combines. Genres with no link at all are listed below the chart.</p></div></details>
       </section>
     </main>
     <footer><span class="footer-brand">branch.</span><span>Genre data: MusicBrainz (CC0) <span class="footer-dot">·</span> snapshot 2026-11-21</span><span class="footer-links"><a id="download-genres" href="data/musicbrainz/genres.csv" download class="text-link">genres.csv ↓</a> <a id="download-relations" href="data/musicbrainz/genre_relations.csv" download class="text-link">genre_relations.csv ↓</a></span></footer>

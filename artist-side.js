@@ -2,8 +2,8 @@
 // genre family the artist is tagged with (coloured as on side A); each slice holds the
 // artist's genres in that family. Distance from the centre shows how strongly MusicBrainz
 // users tag the artist with a genre (most votes nearest the label), dot size repeats it.
-// Same view interface as the other views (layout / draw / highlight).
-import { svgElement } from './sugiyama-view.js';
+// Same view interface as the radial drill-down (layout / draw / highlight).
+import { svgElement } from './svg.js';
 import { drawVinyl } from './radial-view.js';
 import { emphasisFor, LABEL_SIZE } from './radial.js';
 import { NO_PARENT_FAMILY } from './genres.js';

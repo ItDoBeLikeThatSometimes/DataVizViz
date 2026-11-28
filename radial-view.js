@@ -1,9 +1,9 @@
 // Radial drill-down view: click a genre to move it to the centre. Genres that stay on
 // screen glide from their old to their new position (Yee et al. 2001), new ones grow out
-// of the centre. Same interface as the other views, plus centerOnSelect.
+// of the centre. Side B (artist-side.js) has the same interface.
 import { layoutRadial, LABEL_SIZE, NODE_DOT, CENTER_DOT, HOME_ID } from './radial.js';
 import { NO_PARENT_FAMILY } from './genres.js';
-import { svgElement } from './sugiyama-view.js';
+import { svgElement } from './svg.js';
 
 const INCOMING = '#f0bd75', OUTGOING = '#73d0c3';
 // Line style shows the kind of relation, colour and arrowhead its direction.
@@ -112,7 +112,7 @@ export const radialView = {
   //   { keep: id, mode: 'still' }   everything is drawn in place at once, without fades
   //                                 (for the GPU zoom-out, which needs a static image)
   entry: null,
-  legend: `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="bundle-key" style="background:${INCOMING}"></i>Arrow into the centre genre</span><span><i class="bundle-key" style="background:${OUTGOING}"></i>Arrow out of it</span><span class="radial-hint">+N: more branches below</span>`,
+  legend: `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="arrow-key" style="background:${INCOMING}"></i>Arrow into the centre genre</span><span><i class="arrow-key" style="background:${OUTGOING}"></i>Arrow out of it</span><span class="radial-hint">+N: more branches below</span>`,
   layout: (graph, { model, center, families, query }) => layoutRadial(model, { center, families, query }),
   listed: layout => layout.nodes.map(n => n.genre),
   countText: layout => {

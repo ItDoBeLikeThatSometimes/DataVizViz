@@ -1,7 +1,6 @@
 import { loadGenreModel, LINK_LABEL, DATA_FILES, NO_PARENT_FAMILY, normalizeText } from './genres.js';
 import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
-import { sugiyamaView, svgElement } from './sugiyama-view.js';
-import { bundlingView } from './bundling-view.js';
+import { svgElement } from './svg.js';
 import { radialView, setSpinning, spinTransform, spinAngle } from './radial-view.js';
 import { startFpsMeter } from './fps-meter.js';
 import { loadGenreInfo, loadGenreTracks, panelContent, renderGenrePanel, renderArtistPanel } from './genre-panel.js';
@@ -13,10 +12,9 @@ const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const chart = $('chart'), container = $('chart-container'), stage = $('chart-stage'), recordBox = $('chart-record'), fxWorld = $('chart-fx').querySelector('g');
 
-const VIEWS = { radial: radialView, sugiyama: sugiyamaView, bundling: bundlingView };
 let view = radialView;
 let model, graph, layout, world, unconnected = [];
-const defaults = () => ({ families: new Set(model.families.map(f => f.id)), query: '', focusId: '', selectedId: '', sharedOnly: true, direction: 'down', hideImplied: false, view: 'radial', beta: 0.85, influences: true, artist: null });
+const defaults = () => ({ families: new Set(model.families.map(f => f.id)), query: '', selectedId: '', artist: null });
 let state;
 let scale = 1, viewOffset = { x: 16, y: 16 }, hoveredId = '', renderPending = false, searchTimer;
 
@@ -29,30 +27,18 @@ function initializeControls() {
     button.innerHTML = `<i aria-hidden="true"></i><span>${escapeHtml(family.name)}</span><span class="family-count">${family.count}</span>`;
     button.addEventListener('click', () => {
       if (state.families.has(family.id)) state.families.delete(family.id); else state.families.add(family.id);
-      if (state.focusId && !model.byId.get(state.focusId).familyIds.some(id => state.families.has(id))) state.focusId = '';
       render();
     });
     $('family-filters').append(button);
   }
-  $('select-all-families').addEventListener('click', () => { state.families = defaults().families; state.focusId = ''; render(); });
-  $('clear-families').addEventListener('click', () => { state.families.clear(); state.focusId = ''; render(); });
+  $('select-all-families').addEventListener('click', () => { state.families = defaults().families; render(); });
+  $('clear-families').addEventListener('click', () => { state.families.clear(); render(); });
   initializeSearch();
-  $('clear-search').addEventListener('click', () => { clearTimeout(searchTimer); state.query = ''; state.focusId = ''; if (!state.families.size) state.families = defaults().families; render(); });
-  $('clear-focus').addEventListener('click', () => { state.focusId = ''; render(); });
-  $('reset').addEventListener('click', () => { clearTimeout(searchTimer); state = { ...defaults(), view: state.view }; render(); });
+  $('clear-search').addEventListener('click', () => { clearTimeout(searchTimer); state.query = ''; if (!state.families.size) state.families = defaults().families; render(); });
+  $('reset').addEventListener('click', () => { clearTimeout(searchTimer); state = defaults(); render(); });
   // Using any control stops a search walk in progress (choosing a search result then starts a new one).
   for (const bar of document.querySelectorAll('.explorer-toolbar, .filter-bar')) for (const type of ['click', 'change']) bar.addEventListener(type, stopWalk, true);
-  $('view-select').addEventListener('change', event => { state.view = event.target.value; state.artist = null; render(); });
-  $('show-influences').addEventListener('change', event => { state.influences = event.target.checked; render(); });
-  let betaTimer;
-  $('bundle-strength').addEventListener('input', event => {
-    state.beta = Number(event.target.value); $('bundle-strength-value').textContent = state.beta.toFixed(2);
-    clearTimeout(betaTimer); betaTimer = setTimeout(render, 80);
-  });
   $('record-select').addEventListener('change', event => selectGenre(event.target.value, true));
-  $('shared-only').addEventListener('change', event => { state.sharedOnly = event.target.checked; render(); });
-  $('hide-implied').addEventListener('change', event => { state.hideImplied = event.target.checked; render(); });
-  $('layer-direction').addEventListener('change', event => { state.direction = event.target.value; render(); });
   $('zoom-in').addEventListener('click', () => zoomAt(1.2));
   $('zoom-out').addEventListener('click', () => zoomAt(1 / 1.2));
   $('fit').addEventListener('click', resetView);
@@ -66,16 +52,10 @@ function initializeControls() {
 
 function syncControls() {
   if (document.activeElement !== $('search')) $('search').value = state.query;
-  $('shared-only').checked = state.sharedOnly; $('hide-implied').checked = state.hideImplied; $('layer-direction').value = state.direction;
-  $('view-select').value = state.view; $('show-influences').checked = state.influences;
-  $('bundle-strength').value = state.beta; $('bundle-strength-value').textContent = state.beta.toFixed(2);
-  for (const element of document.querySelectorAll('[data-view]')) element.hidden = !element.dataset.view.split(' ').includes(state.view);
   for (const button of $('family-filters').children) button.setAttribute('aria-pressed', String(state.families.has(button.dataset.family)));
   $('family-selection-count').textContent = `${state.families.size} of ${model.families.length} selected`;
-  $('select-all-families').disabled = state.families.size === model.families.length && !state.focusId;
+  $('select-all-families').disabled = state.families.size === model.families.length;
   $('clear-families').disabled = !state.families.size;
-  $('focus-status').hidden = $('clear-focus').hidden = !state.focusId;
-  $('focus-status').textContent = state.focusId ? `Branch: ${model.byId.get(state.focusId).name}` : '';
 }
 
 // ---------------------------------------------------------------- search dropdown
@@ -229,15 +209,13 @@ function chooseOption(option) {
   goToGenre(option.genre.id);
 }
 
-// Go to one genre: the drill-down centres it; the other views open its branch.
+// Go to one genre: the drill-down walks to it and centres it.
 function goToGenre(id) {
   const g = model.byId.get(id);
   if (state.artist) { closeSearch(); $('search').value = ''; return leaveArtist(id); }
   closeSearch(); $('search').value = ''; state.query = '';
   if (!g.familyIds.some(f => state.families.has(f))) for (const f of g.familyIds) state.families.add(f);
-  if (view.centerOnSelect) { walkTo(id); return; }                               // walks down the trail to it
-  if (!g.connected) { state.focusId = ''; render(); selectGenre(id); return; }   // listed below the chart
-  state.focusId = id; state.selectedId = id; state.sharedOnly = false; render();
+  walkTo(id);   // walks up and down the trail to it
 }
 
 // The drill-down shows a search result by walking to it one level at a time: up to the
@@ -562,7 +540,7 @@ window.addEventListener('resize', () => { if (panel.open && layout) { if (!panel
 container.addEventListener('scroll', () => { if (panel.open && !panel.animating) drawCallout(false); });
 
 // Clicks in the chart and on the trail travel with the same camera moves as a search
-// (one step for a neighbour, several for a breadcrumb further up); other views just select.
+// (one step for a neighbour, several for a breadcrumb further up).
 function travelTo(id) {
   if (state.artist) return leaveArtist(id);
   if (view.centerOnSelect && id !== state.selectedId) walkTo(id); else selectGenre(id);
@@ -649,10 +627,9 @@ async function leaveArtist(id = '') {
 }
 function finishWalk() { const target = walk?.target; stopWalk(); if (target) selectGenre(target); return !!target; }
 
-// Search as a filter: the drill-down shows a ring of all matches, the other views filter.
+// Search as a filter: the drill-down shows a ring of all matches.
 function showAllMatches(text) {
-  closeSearch(); state.query = text.trim(); state.sharedOnly = false;
-  if (view.centerOnSelect) state.selectedId = '';
+  closeSearch(); state.query = text.trim(); state.selectedId = '';
   render();
 }
 
@@ -670,10 +647,10 @@ function memo(name, filters, compute) {
 
 function render() {
   syncControls();
-  const filters = { families: [...state.families], query: state.query, focusId: state.focusId, sharedOnly: state.sharedOnly, hideImplied: state.hideImplied, influenceNeighbours: state.view === 'bundling' && state.influences };
+  const filters = { families: [...state.families], query: state.query };
   graph = memo('graph', filters, () => selectGraph(model, filters));
-  view = state.artist ? artistView : VIEWS[state.view];   // side B replaces the chart while an artist is shown
-  layout = view.layout(graph, { direction: state.direction, model, beta: state.beta, influences: state.influences, center: state.selectedId, families: [...state.families], query: state.query, artist: state.artist });
+  view = state.artist ? artistView : radialView;   // side B replaces the chart while an artist is shown
+  layout = view.layout(graph, { model, center: state.selectedId, families: [...state.families], query: state.query, artist: state.artist });
   unconnected = memo('unconnected', filters, () => selectUnconnected(model, filters));
   if (!isSelectable(state.selectedId)) state.selectedId = '';
   hoveredId = ''; $('tooltip').hidden = true;
@@ -681,13 +658,9 @@ function render() {
   $('loading-state').hidden = true;
   const shown = view.listed ? view.listed(layout).length : graph.nodes.length;
   $('empty-state').hidden = shown > 0;
-  $('empty-hint').textContent = !shown && unconnected.length && !view.centerOnSelect
-    ? `Only unconnected genres match (${unconnected.length}). They are listed below the chart.`
-    : 'Try another genre name or turn on a main genre.';
+  $('empty-hint').textContent = 'Try another genre name or turn on a main genre.';
   $('export').disabled = !shown;
-  const context = graph.contextIds.size;
-  const links = view.linkCount ? view.linkCount(layout) : `${graph.edges.length} links`;
-  $('graph-count').textContent = view.countText ? view.countText(layout) : `${links} · ${graph.nodes.length} genres${context ? ` · ${context} parent context` : ''}${graph.hiddenImpliedCount && !view.linkCount ? ` · ${graph.hiddenImpliedCount} implied links hidden` : ''}`;
+  $('graph-count').textContent = view.countText(layout);
   $('data-note-text').innerHTML = view.note(graph, layout, state);
   $('connection-legend').innerHTML = view.legend; $('chart-title').textContent = view.title;
 
@@ -818,7 +791,6 @@ function selectGenre(id, center = false) {
     container.scrollTop = node.y * scale + viewOffset.y - container.clientHeight / 2;
   }
 }
-function openBranch(id) { if (view.centerOnSelect) return selectGenre(id); state.focusId = id; state.selectedId = id; state.query = ''; state.sharedOnly = false; render(); }
 
 function updateRecordOptions() {
   const select = $('record-select'); select.replaceChildren(new Option('Choose a genre…', ''));
@@ -857,8 +829,6 @@ function updateUnconnectedList() {
 // Trail from "All genres" down the first subgenre path to the selected genre.
 function updateBreadcrumb() {
   const nav = $('breadcrumb');
-  nav.hidden = !view.centerOnSelect && !state.artist;
-  if (nav.hidden) return;
   if (state.artist) {
     nav.innerHTML = `<button data-id="">All genres</button><span aria-hidden="true">›</span><span aria-current="page">Side B: ${escapeHtml(state.artist.name)}</span>`;
     nav.querySelector('button').addEventListener('click', () => leaveArtist(''));
@@ -886,7 +856,7 @@ function updateDetails() {
   const names = ids => ids.map(id => escapeHtml(model.byId.get(id).name)).join(', ');
   const block = (title, html) => html ? `<div class="parent-connections"><span>${title}</span>${html}</div>` : '';
   const parentLinks = model.links.filter(l => l.target === g.id);
-  const parents = parentLinks.map(l => `<div><strong>${escapeHtml(model.byId.get(l.source).name)}</strong><small>${LINK_LABEL[l.kind]}${l.implied ? ` · also implied via ${names(l.impliedVia)}${state.hideImplied ? ' (arrow hidden)' : ''}` : ''}</small></div>`).join('');
+  const parents = parentLinks.map(l => `<div><strong>${escapeHtml(model.byId.get(l.source).name)}</strong><small>${LINK_LABEL[l.kind]}${l.implied ? ` · also implied via ${names(l.impliedVia)}` : ''}</small></div>`).join('');
   const childLinks = model.links.filter(l => l.source === g.id);
   const subgenres = childLinks.filter(l => l.kind === 'subgenre').map(l => l.target), fusions = childLinks.filter(l => l.kind === 'fusion').map(l => l.target);
   const list = ids => ids.length ? `<div><small>${names(ids)}</small></div>` : '';
@@ -908,11 +878,11 @@ function updateDetails() {
       ${childLinks.length ? `<button class="focus-branch">Open ${childLinks.length} subgenres and fusions ↗</button>` : ''}
       <a class="text-link" href="${escapeHtml(g.url)}" target="_blank" rel="noopener">View on MusicBrainz ↗</a></div>`;
   panel.querySelector('.close-record').addEventListener('click', () => selectGenre(''));
-  panel.querySelector('.focus-branch')?.addEventListener('click', () => openBranch(g.id));
+  panel.querySelector('.focus-branch')?.addEventListener('click', () => travelTo(g.id));
 }
 
 function showTooltip(event, target) {
-  const tooltip = $('tooltip'), id = target.dataset.id || target.dataset.target || target.dataset.openId, g = model.byId.get(id);
+  const tooltip = $('tooltip'), id = target.dataset.id || target.dataset.target, g = model.byId.get(id);
   if (target.classList.contains('radial-home')) {
     tooltip.innerHTML = '<strong>All genres</strong><span>Nothing above this genre in MusicBrainz</span><span>Click to go back to all top-level genres</span>';
   } else if (!g) { tooltip.hidden = true; return; }
@@ -977,8 +947,7 @@ document.addEventListener('mouseup', event => {
   drag = null; chart.classList.remove('dragging');
   if (!dragged) {
     const target = pick(document.elementFromPoint(event.clientX, event.clientY), event.clientX, event.clientY);
-    if (target?.dataset.openId) openBranch(target.dataset.openId);
-    else if (target) travelTo(target.dataset.id ?? target.dataset.target);   // '' = All genres
+    if (target) travelTo(target.dataset.id ?? target.dataset.target);   // '' = All genres
   }
 });
 const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; pointer = null; moveLens(); $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
@@ -1029,7 +998,7 @@ try { const saved = Number(localStorage.getItem('branch.lens')); if (saved >= LE
 
 // The genre (or link) under the pointer; with the lens on, else the nearest genre in reach.
 function pick(element, x, y) {
-  const direct = element?.closest?.('.graph-node,.graph-edge,.open-branch');
+  const direct = element?.closest?.('.graph-node,.graph-edge');
   if (!lens.on || direct?.classList.contains('graph-node') || !world) return direct ?? null;
   let best = null, bestDistance = LENS.snap;
   for (const node of world.querySelectorAll('.graph-node')) {

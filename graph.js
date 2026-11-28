@@ -88,34 +88,21 @@ const walk = (seed, adjacent) => {
 
 /**
  * Connected genres matching the filters, plus all their ancestors so every drawn genre
- * keeps its full parent context. Unconnected genres never match (they can only appear
- * as influence neighbours).
+ * keeps its full parent context. Unconnected genres never match (they are listed outside
+ * the chart).
  *   families     ids of selected families (a genre matches if it belongs to any)
  *   query        search text
- *   focusId      show only this genre and its descendants
- *   sharedOnly   only genres with more than one drawn parent
- *   hideImplied  drop links already implied by a longer path (genres stay)
- *   influenceNeighbours  also show genres linked to a match by influence (edge bundling view),
- *                even when they have no subgenre or fusion link
  */
-export function selectGraph(model, { families, query = '', focusId = '', sharedOnly = false, hideImplied = false, influenceNeighbours = false } = {}) {
+export function selectGraph(model, { families, query = '' } = {}) {
   const selected = new Set(families ?? model.families.map(f => f.id));
-  const descendants = focusId && model.byId.has(focusId) ? walk([focusId], model.children) : null;
-  const matches = model.genres.filter(g => g.connected &&
-    g.familyIds.some(id => selected.has(id)) &&
-    (!sharedOnly || model.parents.get(g.id).length > 1) &&
-    (!descendants || descendants.has(g.id)) &&
-    matchesQuery(g, query));
+  const matches = model.genres.filter(g => g.connected && g.familyIds.some(id => selected.has(id)) && matchesQuery(g, query));
   const matchedIds = new Set(matches.map(g => g.id));
-  const seeds = new Set(matchedIds);
-  if (influenceNeighbours) for (const id of matchedIds) for (const n of [...model.byId.get(id).influencedBy, ...model.byId.get(id).influenced]) seeds.add(n);
-  const included = walk(seeds, model.parents);
-  const visible = model.links.filter(l => included.has(l.source) && included.has(l.target));
-  const edges = hideImplied ? visible.filter(l => !l.implied) : visible;
+  const included = walk(matchedIds, model.parents);
   return {
-    nodes: model.genres.filter(g => included.has(g.id)), edges, matchedIds,
+    nodes: model.genres.filter(g => included.has(g.id)),
+    edges: model.links.filter(l => included.has(l.source) && included.has(l.target)),
+    matchedIds,
     contextIds: new Set([...included].filter(id => !matchedIds.has(id))),
-    hiddenImpliedCount: visible.length - edges.length,
   };
 }
 
