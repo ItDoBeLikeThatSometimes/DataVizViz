@@ -80,7 +80,10 @@ function initializeFamilyFold() {
 
 function syncControls() {
   if (document.activeElement !== $('search')) $('search').value = state.query;
-  for (const button of $('family-filters').children) button.setAttribute('aria-pressed', String(state.families.has(button.dataset.family)));
+  for (const button of $('family-filters').children) {
+    button.setAttribute('aria-pressed', String(state.families.has(button.dataset.family)));
+    button.style.setProperty('--family-color', model.familyById.get(button.dataset.family).color);   // side B may recolour a family
+  }
   $('family-selection-count').textContent = `${state.families.size} of ${model.families.length} selected`;
   $('select-all-families').disabled = state.families.size === model.families.length;
   $('clear-families').disabled = !state.families.size;

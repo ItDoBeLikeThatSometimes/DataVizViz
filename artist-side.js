@@ -6,7 +6,7 @@
 import { svgElement } from './svg.js';
 import { drawVinyl } from './radial-view.js';
 import { emphasisFor, LABEL_SIZE } from './radial.js';
-import { NO_PARENT_FAMILY } from './genres.js';
+import { NO_PARENT_FAMILY, OKABE_ITO } from './genres.js';
 import { fingerprintGenres } from './artist.js';
 
 const R_IN = 150, R_OUT = 370;          // radius of the most-voted and the least-voted genres
@@ -15,25 +15,33 @@ const deg = rad => rad * 180 / Math.PI;
 const LABEL = '#d9d4c4';
 
 // Slice colours for the colour-blind safe mode. Slices only touch their neighbours (and the
-// last touches the first), so each pair of touching slices gets two colours that pass the
-// dataviz skill's checks: CVD ΔE ≥ 8 for protan and deutan vision and ≥ 15 for normal
-// vision, on the record (#050605). The palette is the skill's eight dark-surface steps;
-// PASS[i][j] is 1 where colours i and j passed (checked with its validate_palette script).
-// Colours repeat only with more than eight families, and never on touching slices. Every
-// slice is also labelled with its family's name.
-export const SAFE_SLICE_COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767'];
-const PASS = ['01111101', '10100010', '11010010', '10101010', '10010110', '10001010', '01111101', '10000010'].map(row => [...row].map(Number));
-/** Colour indexes for n slices in a ring: every touching pair (and last–first) passes. */
-export function safeSliceColors(n) {
-  if (n <= 1) return [0].slice(0, n);
-  // Depth-first search round the ring; first with every colour different (possible up to
-  // eight), then, for more slices, letting colours repeat on slices that do not touch.
+// last touches the first), so each pair of touching slices gets two Okabe–Ito colours that
+// pass the dataviz skill's checks against the record (#050605): CVD ΔE ≥ 8 for protan and
+// deutan vision and ≥ 15 for normal vision. PASS[i][j] is 1 where colours i and j passed
+// (its validate_palette script); only bluish green with reddish purple fails. A family keeps
+// the colour it already has (so it matches side A) unless that would put two failing or
+// equal colours side by side; colours repeat only with more than seven families, never on
+// touching slices. Every slice is also labelled with its family's name.
+export const SAFE_SLICE_COLORS = OKABE_ITO;
+const PASS = ['0111111', '1011111', '1101110', '1110111', '1111011', '1111101', '1101110'].map(row => [...row].map(Number));
+/**
+ * Colour indexes for n slices in a ring, every touching pair (and last–first) passing.
+ * preferred[i]: the colour index slice i would like to keep (or -1).
+ */
+export function safeSliceColors(n, preferred = []) {
+  if (n <= 0) return [];
+  if (n === 1) return [Math.max(0, preferred[0] ?? 0)];
+  // Depth-first round the ring: each slice tries its own colour first, then unused ones;
+  // first with every colour different (possible up to seven), then letting colours repeat
+  // on slices that do not touch.
   const attempt = repeat => {
-    const seq = [0], used = new Set([0]);
-    const fits = (c, i) => PASS[seq[i - 1]][c] && (i < n - 1 || PASS[c][seq[0]]) && (repeat || !used.has(c));
+    const seq = [], used = new Set();
+    const fits = (c, i) => (i === 0 || PASS[seq[i - 1]][c]) && (i < n - 1 || PASS[c][seq[0]]) && (repeat || !used.has(c));
     const search = i => {
       if (i === n) return true;
-      const order = [...SAFE_SLICE_COLORS.keys()].sort((a, b) => used.has(a) - used.has(b) || a - b);   // unused colours first
+      // Own colour first, then colours no other slice wants to keep, then the rest.
+      const wanted = c => preferred.some((p, j) => j !== i && p === c);
+      const order = [...SAFE_SLICE_COLORS.keys()].sort((a, b) => (b === preferred[i]) - (a === preferred[i]) || used.has(a) - used.has(b) || wanted(a) - wanted(b) || a - b);
       for (const c of order) {
         if (!fits(c, i)) continue;
         const fresh = !used.has(c);
@@ -43,7 +51,7 @@ export function safeSliceColors(n) {
       }
       return false;
     };
-    return search(1) ? seq : null;
+    return search(0) ? seq : null;
   };
   return (n <= SAFE_SLICE_COLORS.length && attempt(false)) || attempt(true);
 }
@@ -67,8 +75,15 @@ export function layoutArtist(model, artist) {
   }
   const families = [...byFamily.values()].sort((a, b) => (a.id === NO_PARENT_FAMILY) - (b.id === NO_PARENT_FAMILY) || b.votes - a.votes || a.name.localeCompare(b.name));
   const totalVotes = families.reduce((n, f) => n + f.votes, 0) || 1;
-  // Colour-blind safe mode: slice colours from the checked palette, in slice order.
-  if (model.colorMode === 'relation') safeSliceColors(families.length).forEach((c, i) => { families[i].color = SAFE_SLICE_COLORS[c]; });
+  // Colour-blind safe mode: Okabe–Ito slice colours, each family keeping its colour where
+  // the touching-slice rule allows; a changed colour is remembered for the whole app.
+  if (model.colorMode === 'relation') {
+    const preferred = families.map(f => SAFE_SLICE_COLORS.indexOf(model.familyById.get(f.id)?.color));
+    safeSliceColors(families.length, preferred).forEach((c, i) => {
+      families[i].color = SAFE_SLICE_COLORS[c];
+      model.setFamilyColor?.(families[i].id, SAFE_SLICE_COLORS[c]);
+    });
+  }
   let angle = -Math.PI / 2;
   const nodes = [], slices = [];
   for (const f of families) {

@@ -95,13 +95,21 @@ test('side B genre labels never overlap each other or the dots, for crowded arti
   }
 });
 
-test('colour-blind safe side B: touching slices always get a checked pair, distinct up to eight', async () => {
+test('colour-blind safe side B: touching slices always get a checked pair, distinct up to seven', async () => {
   const { safeSliceColors } = await import('../artist-side.js');
-  const PASS = ['01111101', '10100010', '11010010', '10101010', '10010110', '10001010', '01111101', '10000010'].map(r => [...r].map(Number));
+  const PASS = ['0111111', '1011111', '1101110', '1110111', '1111011', '1111101', '1101110'].map(r => [...r].map(Number));
+  const ringOk = seq => seq.length < 2 || seq.every((c, i) => PASS[c][seq[(i + 1) % seq.length]] === 1);
   for (let n = 1; n <= 25; n++) {
     const seq = safeSliceColors(n);
     assert.equal(seq.length, n);
-    if (n >= 2) for (let i = 0; i < n; i++) assert.equal(PASS[seq[i]][seq[(i + 1) % n]], 1, `slices ${i} and ${(i + 1) % n} of ${n}`);
-    if (n <= 8) assert.equal(new Set(seq).size, n, `${n} slices use ${n} different colours`);
+    assert(ringOk(seq), `${n} slices: ${seq}`);
+    if (n <= 7) assert.equal(new Set(seq).size, n, `${n} slices use ${n} different colours`);
   }
+  // Families keep the colour they have when the rule allows it…
+  assert.deepEqual(safeSliceColors(3, [4, 0, 1]), [4, 0, 1]);
+  // …and change only where two touching slices would clash (2 next to 6 fails; equal colours too).
+  const fixed = safeSliceColors(3, [2, 6, 0]);
+  assert(ringOk(fixed) && fixed[0] === 2 && fixed[2] === 0);
+  const same = safeSliceColors(2, [1, 1]);
+  assert(ringOk(same) && same[0] === 1 && same[1] !== 1);
 });

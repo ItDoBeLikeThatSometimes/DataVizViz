@@ -12,14 +12,18 @@ export const LINK_LABEL = { subgenre: 'Subgenre of', fusion: 'Fusion of (compone
 //             viewers; colour is a secondary cue there, labels carry identity.
 //   relation  colour-blind safe: the drill-down colours only "same family as the centre
 //             genre" (filled, its colour) against "another family" (hollow, grey), told
-//             apart by fill and lightness rather than hue. Side B gets slice colours
-//             that are checked pair by pair (artist-side.js); the filter buttons keep the
-//             original colours.
+//             apart by fill and lightness rather than hue. Family colours come from the
+//             Okabe–Ito palette (Okabe & Ito 2008; Wong 2011, Nature Methods), without its
+//             black, which cannot show on the record. Side B may give a family another
+//             Okabe–Ito colour so touching slices stay distinct (artist-side.js); it is
+//             remembered (setFamilyColor), so the family keeps that colour everywhere.
 // (A palette of the eight largest families + grey, checked with the dataviz skill's
 // validator, was tried and dropped: it left most of the chart grey anyway.)
 export const COLOR_MODES = ['original', 'relation'];
+export const OKABE_ITO = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7'];
 const PALETTES = {
   original: { colors: ['#edaa73', '#73d0c3', '#d8b4f8', '#ee8ca9', '#94c8f3', '#e1ca78', '#8fcf83', '#ef9b98', '#c9c9ef', '#d6b48c', '#9acacd', '#d0a9df', '#bacb82', '#f0bd75', '#7fb3df', '#d5a2b4'], cycle: true, other: '#9ca59b' },
+  relation: { colors: OKABE_ITO, cycle: true, other: '#aab2a6' },
 };
 export const OTHER_COLOR = '#aab2a6';   // "another family" in the relation mode
 
@@ -160,8 +164,15 @@ export function buildGenreModel(genresText, relationsText) {
     model.colorMode = COLOR_MODES.includes(mode) ? mode : 'original';
     model.otherColor = palette.other;
     families.forEach((f, i) => {
-      f.color = f.id === NO_PARENT_FAMILY ? palette.other : palette.cycle ? palette.colors[i % palette.colors.length] : palette.colors[i] ?? palette.other;
+      f.color = remembered.get(`${model.colorMode}:${f.id}`) ?? (f.id === NO_PARENT_FAMILY ? palette.other : palette.cycle ? palette.colors[i % palette.colors.length] : palette.colors[i] ?? palette.other);
     });
+  };
+  // A family's colour chosen elsewhere (side B), kept for this mode from then on.
+  const remembered = new Map();
+  model.setFamilyColor = (id, color) => {
+    const f = familyById.get(id);
+    if (!f || f.color === color) return;
+    f.color = color; remembered.set(`${model.colorMode}:${id}`, color);
   };
   model.setColorMode('original');
   return model;

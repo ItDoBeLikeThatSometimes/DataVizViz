@@ -127,9 +127,12 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   families, lively but not colour-blind safe. *Same family vs other (colour-blind safe)*: the
   drill-down only shows whether a genre shares the centre genre's family (filled, in its
   colour) or not (hollow, grey), and arrow direction is shown by lightness, so nothing relies
-  on telling hues apart; in the overview, hovering a genre shows its family colour. On side B the slices get
-  colours from the dataviz skill's checked palette, chosen so every two touching slices (the
-  last touches the first) pass its colour-blind checks; up to eight families all differ. (A palette
+  on telling hues apart; in the overview, hovering a genre shows its family colour. Family colours in this mode
+  are the Okabe–Ito palette (Okabe & Ito 2008; Wong 2011, *Nature Methods*), without black.
+  On side B every two touching slices (the last touches the first) get a pair that passes the
+  dataviz skill's colour-blind checks (only bluish green with reddish purple fails); a family
+  keeps its colour where it can, and a colour side B has to change is remembered, so the same
+  family has the same colour on side A, side B and the filter buttons. (A palette
   of the eight largest families + grey was tried and dropped: it left most of the chart grey.)
   The choice is remembered per browser.
 - **Magnifier** (button at the top right of the chart, or **M**): a lens follows the pointer
