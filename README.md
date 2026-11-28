@@ -45,8 +45,9 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   Upstream genres are centred at the top and downstream genres at the bottom, so reading
   top to bottom follows the arrows.
 - Every link has an arrowhead (parent → subgenre, component → fusion genre, influencer →
-  influenced): solid for subgenre, dashed for fusion, dotted for influence; amber arrows
-  point into the centre genre, teal arrows out of it. Hover a link for the relation.
+  influenced): solid for subgenre, dashed for fusion, dotted for influence; light arrows
+  point into the centre genre, grey arrows out of it (lightness, not hue, so direction never
+  looks like a family colour). Hover a link for the relation.
 - A genre with nothing above it gets an **All genres** node in the parent slot, a small gold
   record with no link (a way back, not a MusicBrainz relation).
 - The rings sit on a vinyl record (decoration only; each ring is a smooth track gap in the

@@ -5,7 +5,9 @@ import { layoutRadial, LABEL_SIZE, NODE_DOT, CENTER_DOT, HOME_ID } from './radia
 import { NO_PARENT_FAMILY } from './genres.js';
 import { svgElement } from './svg.js';
 
-const INCOMING = '#f0bd75', OUTGOING = '#73d0c3';
+// Direction is told by lightness, not hue, so it never looks like a family colour and
+// survives every kind of colour blindness: light into the centre, mid grey out of it.
+const INCOMING = '#ece6d6', OUTGOING = '#8e9a8a';
 // Line style shows the kind of relation, colour and arrowhead its direction.
 const DASH = { parent: 'none', subgenre: 'none', component: '7 4', fusion: '7 4', influencedBy: '1.5 4', influenced: '1.5 4' };
 const VERB = { parent: 'has subgenre', subgenre: 'has subgenre', component: 'is part of the fusion genre', fusion: 'is part of the fusion genre', influencedBy: 'influenced', influenced: 'influenced' };
