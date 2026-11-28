@@ -431,7 +431,7 @@ async function walkTo(id) {
   }
   const from = handoff;
   handoff = null;
-  if (walk === w) { walk = null; setSpinning(false); if (panelWanted()) return openPanel(from); }
+  if (walk === w) { walk = null; setSpinning(false); recordView(); if (panelWanted()) return openPanel(from); }
   if (from) releaseGpu();
 }
 // ---------------------------------------------------------------- genre panel
@@ -583,6 +583,7 @@ async function flipOnce(change) {
   if (motion) { await turn(-90, 0, 'cubic-bezier(.1,.4,.5,1)'); setSpinning(0); }
   stage.style.transformOrigin = '';
   flipping = false;
+  recordView();
   const beside = keepBeside;
   keepBeside = false;
   if (panelWanted()) return openPanel();   // the chart is already left of the window: only the outline is drawn
@@ -658,7 +659,9 @@ async function showArtist(id, name) {
 }
 async function leaveArtist(id = '') {
   artistRequest?.abort();
-  await flip(() => { state.artist = null; artistSummary = null; state.selectedId = ''; render(); });
+  nav.passing = !!id;   // the overview between side B and the genre is not a view of its own
+  try { await flip(() => { state.artist = null; artistSummary = null; state.selectedId = ''; render(); }); }
+  finally { nav.passing = false; }
   if (id) walkTo(id);
 }
 function finishWalk() { const target = walk?.target; stopWalk(); if (target) selectGenre(target); return !!target; }
@@ -704,6 +707,7 @@ function render() {
   drawChart(); $('connection-legend').innerHTML = view.legend;   // after drawing: the legend follows the colour mode
   updateBreadcrumb(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); resetView();
   if (panel.open) fillPanel(false);
+  recordView();
 }
 
 function drawChart() {
@@ -1002,6 +1006,53 @@ chart.addEventListener('keydown', event => {
   else { const delta = { ArrowLeft: [-50, 0], ArrowRight: [50, 0], ArrowUp: [0, -50], ArrowDown: [0, 50] }[event.key]; if (delta) { container.scrollLeft += delta[0]; container.scrollTop += delta[1]; } }
 });
 
+// ---------------------------------------------------------------- back and forward
+// Every view you arrive at (a genre, the overview, an artist's side B) is an entry in the
+// browser's history, so ‹ / › above the chart, the browser's back and forward buttons,
+// Alt + ← / → and mouse back buttons all travel back and forth with the usual animations.
+// Each entry has its own address (#/genre/<MusicBrainz ID>, #/artist/<ID>), so a view can
+// be linked to and reopened.
+const nav = { index: 0, length: 1, started: false, passing: false };
+const viewKey = () => state.artist ? `artist/${state.artist.id}` : `genre/${state.selectedId}`;
+const viewUrl = key => key === 'genre/' ? location.pathname + location.search : `#/${key}`;
+function recordView() {
+  if (!nav.started || nav.passing || walk || flipping || closing) return;
+  const key = viewKey();
+  if (history.state?.key === key) return updateHistoryButtons();
+  nav.index = (history.state?.i ?? 0) + 1; nav.length = nav.index + 1;
+  history.pushState({ key, i: nav.index, name: state.artist?.name ?? '' }, '', viewUrl(key));
+  updateHistoryButtons();
+}
+function updateHistoryButtons() {
+  $('nav-back').disabled = nav.index <= 0;
+  $('nav-forward').disabled = nav.index >= nav.length - 1;
+}
+// Travel to a history entry (or an address typed or linked).
+function goToEntry(key, name) {
+  const [kind, id = ''] = key.split('/');
+  if (kind === 'artist' && id) { if (state.artist?.id !== id) showArtist(id, name || undefined); return; }
+  if (kind !== 'genre' || (id && !model.byId.has(id))) return;
+  if (state.artist) return leaveArtist(id);
+  if (id !== state.selectedId || state.query) travelTo(id);
+}
+function startHistory() {
+  const fromUrl = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+  const key = /^(genre|artist)\/[0-9a-f-]*$/.test(fromUrl) ? fromUrl : 'genre/';
+  history.replaceState({ key, i: 0, name: '' }, '', viewUrl(key));
+  nav.started = true;
+  updateHistoryButtons();
+  if (key !== 'genre/') goToEntry(key);   // opened from a link: travel there
+  window.addEventListener('popstate', event => {
+    const entry = event.state;
+    if (!entry?.key) return;
+    nav.index = entry.i ?? 0;
+    updateHistoryButtons();
+    goToEntry(entry.key, entry.name);
+  });
+  $('nav-back').addEventListener('click', () => history.back());
+  $('nav-forward').addEventListener('click', () => history.forward());
+}
+
 // ---------------------------------------------------------------- colour modes
 // Original (lively, not colour-blind safe), colour-blind safe (eight validated family
 // colours + grey) and relation (same family as the centre vs another). See genres.js.
@@ -1135,6 +1186,7 @@ async function start() {
     initializeControls();
     render();
     if (new URLSearchParams(location.search).has('fps')) startFpsMeter(() => !!walk || flipping || panel.animating);
+    startHistory();
     // Genre window contents load in the background; the window fills once they arrive.
     loadGenreInfo().then(info => { genreInfo = info; if (panel.open && !panel.animating) fillPanel(false); });
     loadGenreTracks().then(tracks => { genreTracks = tracks; if (panel.open && !panel.animating) fillPanel(false); });

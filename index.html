@@ -45,7 +45,10 @@
 
         <div class="chart-guidance-row"><p id="chart-guidance" class="chart-guidance">Click a genre to move it to the centre: its parents, subgenres and influences gather around it. +N shows how many branches lie below a genre. Search also matches aliases and origin areas.</p></div>
         <div id="connection-legend" class="connection-legend"></div>
-        <nav id="breadcrumb" class="breadcrumb" aria-label="Position in the genre tree" hidden></nav>
+        <div class="trail-row">
+          <div class="history-nav" role="group" aria-label="History"><button id="nav-back" title="Back to the previous view (Alt + ←)" aria-label="Back" disabled>‹</button><button id="nav-forward" title="Forward (Alt + →)" aria-label="Forward" disabled>›</button></div>
+          <nav id="breadcrumb" class="breadcrumb" aria-label="Position in the genre tree" hidden></nav>
+        </div>
         <div class="chart-heading"><div><span class="chart-index">01 /</span> <span id="chart-title">RADIAL DRILL-DOWN</span></div><span id="graph-count" class="graph-count" role="status" aria-live="polite">Loading dataset…</span><button id="export" class="text-link export-button" title="Download the complete drawing as an SVG">Export SVG <span aria-hidden="true">↓</span></button></div>
         <div class="plot-frame">
           <div class="corner corner-tl" aria-hidden="true"></div><div class="corner corner-tr" aria-hidden="true"></div><div class="corner corner-bl" aria-hidden="true"></div><div class="corner corner-br" aria-hidden="true"></div>
@@ -68,7 +71,7 @@
           <div id="lens-clip" class="lens-clip" aria-hidden="true"><div id="lens" class="lens" hidden></div></div>
           <svg id="callout" class="callout" aria-hidden="true"></svg>
           <section id="genre-panel" class="genre-panel" aria-label="About the centre genre" hidden></section>
-          <div class="chart-bottom"><div class="chart-key"><span><i class="key-root"></i>Top-level genre</span><span><i class="key-node"></i>Genre</span><span class="pan-hint">Scroll wheel or pinch to zoom · drag or two-finger scroll to move · 0 resets · M magnifier (Ctrl + scroll sets its zoom)</span></div><div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-value">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit" class="fit-button" title="Restore readable size and scroll to the start" aria-label="Reset chart view">Reset view</button></div></div>
+          <div class="chart-bottom"><div class="chart-key"><span><i class="key-root"></i>Top-level genre</span><span><i class="key-node"></i>Genre</span><span class="pan-hint">Scroll wheel or pinch to zoom · drag or two-finger scroll to move · 0 resets · Alt + ←/→ back and forward · M magnifier (Ctrl + scroll sets its zoom)</span></div><div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">−</button><span id="zoom-value">100%</span><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit" class="fit-button" title="Restore readable size and scroll to the start" aria-label="Reset chart view">Reset view</button></div></div>
         </div>
         <div class="data-note"><span class="note-mark" aria-hidden="true">i</span><p id="data-note-text"></p></div>
 
