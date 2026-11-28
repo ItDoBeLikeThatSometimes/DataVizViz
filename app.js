@@ -500,7 +500,7 @@ function fillPanel(animated, arrival = animated) {
   const key = state.artist ? `artist:${state.artist.id}:${artistSummary ? 1 : 0}` : `genre:${id}:${genreInfo ? 1 : 0}${genreTracks ? 1 : 0}`;
   if (!arrival && el.dataset.shown === key) return;
   if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo, autoplay: arrival });
-  else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id, genreTracks), { onTravel: travelTo, autoplay: arrival });
+  else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id, genreTracks), { onTravel: travelTo, onArtist: showArtist, autoplay: arrival });
   else return;
   el.dataset.shown = key;
   if (animated && !reducedMotion()) el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 350, easing: 'ease-out' });

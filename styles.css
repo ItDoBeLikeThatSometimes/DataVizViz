@@ -282,3 +282,5 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .tool-select select option { background:#172019; }
 .family-key { display:inline-block; width:10px; height:10px; border-radius:50%; background:#c7cdb7; margin-right:4px; vertical-align:middle; }
 .family-key-other { background:transparent; border:1.5px solid #aab2a6; box-sizing:border-box; }
+.gp-artist { background:none; border:0; padding:0; font:inherit; color:inherit; cursor:pointer; text-align:left; text-decoration:underline; text-decoration-color:#b5a47c66; text-underline-offset:3px; }
+.gp-artist:hover, .gp-artist:focus-visible { color:var(--gold); text-decoration-color:var(--gold); }

@@ -59,11 +59,15 @@ export function panelContent(model, info, id, tracks = null) {
  * Fill the window. onTravel(id) moves the drill-down to a genre.
  * The Spotify embed (an iframe from open.spotify.com) is inserted only on click.
  */
-export function renderGenrePanel(el, content, { onTravel, autoplay = false }) {
+export function renderGenrePanel(el, content, { onTravel, onArtist, autoplay = false }) {
   const c = content;
+  // An artist's name opens their side B (genre fingerprint) when MusicBrainz knows them.
+  const artistName = (name, mbid, extra = '') => mbid && onArtist
+    ? `<button class="gp-artist" data-mbid="${escapeHtml(mbid)}" data-name="${escapeHtml(name)}" title="Show ${escapeHtml(name)}'s genres (side B)">${escapeHtml(name)}</button>${extra}`
+    : `${escapeHtml(name)}${extra}`;
   const artistRow = a => `<li>
           ${a.spotify ? `<button class="gp-play" data-spotify="${escapeHtml(a.spotify)}" aria-label="Play ${escapeHtml(a.name)} on Spotify">▶</button>` : '<span class="gp-play-none" aria-hidden="true"></span>'}
-          <span>${escapeHtml(a.name)}${a.lead ? ' <span class="gp-lead" title="Named in the introduction of the article">✦</span>' : ''}</span>
+          <span>${artistName(a.name, a.musicbrainz, a.lead ? ' <span class="gp-lead" title="Named in the introduction of the article">✦</span>' : '')}</span>
           ${a.musicbrainz ? `<a href="https://musicbrainz.org/artist/${escapeHtml(a.musicbrainz)}" target="_blank" rel="noopener" class="gp-small">MusicBrainz ↗</a>` : ''}</li>`;
   const relation = ([label, list]) => {
     const shown = list.slice(0, LIST_LIMIT), rest = list.length - shown.length;
@@ -90,17 +94,18 @@ export function renderGenrePanel(el, content, { onTravel, autoplay = false }) {
       ${c.relations.length ? `<section><h3>Where it sits</h3><dl class="gp-relations">${c.relations.map(relation).join('')}</dl></section>` : ''}
       ${c.album || c.artists.length || c.notable.length ? `<section class="gp-listen"><h3>Start listening ${autoplaySwitch()}</h3>
         ${c.album ? `<div class="gp-album"><button class="gp-play" data-kind="album" data-spotify="${escapeHtml(c.album.spotify)}" aria-label="Play ${escapeHtml(c.album.title)} on Spotify">▶</button>
-          <div><span class="gp-album-title">${escapeHtml(c.album.title)}</span><small>${escapeHtml([c.album.artist, c.album.type, c.album.year].filter(Boolean).join(' · '))}</small></div></div>
+          <div><span class="gp-album-title">${escapeHtml(c.album.title)}</span><small>${[c.album.artist && artistName(c.album.artist, c.album.artistMusicbrainz), ...[c.album.type, c.album.year].filter(Boolean).map(escapeHtml)].filter(Boolean).join(' · ')}</small></div></div>
         <p class="gp-credit">Genre pick: tagged ${escapeHtml(c.name)} by ${c.album.tagVotes} MusicBrainz ${c.album.tagVotes === 1 ? 'user' : 'users'}. Autoplay plays this first.</p>` : ''}
         ${c.artists.length ? `<ul>${c.artists.map(artistRow).join('')}</ul>
         <p class="gp-credit">Musicians and bands tagged ${escapeHtml(c.name)} on Wikidata, genre specialists first.</p>` : ''}
         ${c.notable.length ? `<h4>Mentioned in Wikipedia's article on ${escapeHtml(c.summary?.title ?? c.name)}</h4>
         <ul class="gp-notable">${c.notable.map(artistRow).join('')}</ul>
         <p class="gp-credit">Artists the article links to; ✦ marks those named in its introduction.</p>` : ''}
-        <p class="gp-credit">▶ next to an artist plays their own top tracks on Spotify, which may be outside this genre (Spotify's player and cookies load from open.spotify.com; full tracks need a Spotify login, otherwise 30-second previews).</p></section>` : ''}
+        <p class="gp-credit">Click an artist's name to flip the record to their genres (side B). ▶ next to an artist plays their own top tracks on Spotify, which may be outside this genre (Spotify's player and cookies load from open.spotify.com; full tracks need a Spotify login, otherwise 30-second previews).</p></section>` : ''}
       <p class="gp-links">${[c.summary && `<a href="${escapeHtml(c.summary.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>`, c.wikidata && `<a href="${escapeHtml(c.wikidata)}" target="_blank" rel="noopener">Wikidata ↗</a>`, `<a href="${escapeHtml(c.url)}" target="_blank" rel="noopener">MusicBrainz ↗</a>`].filter(Boolean).join(' · ')}</p>`;
 
   el.querySelectorAll('.gp-genre').forEach(b => b.addEventListener('click', () => onTravel(b.dataset.id)));
+  el.querySelectorAll('.gp-artist').forEach(b => b.addEventListener('click', () => onArtist(b.dataset.mbid, b.dataset.name)));
   el.querySelectorAll('.gp-more').forEach(b => b.addEventListener('click', () => {
     const rest = JSON.parse(b.dataset.rest), frag = document.createDocumentFragment();
     for (const x of rest) {
