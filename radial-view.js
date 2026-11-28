@@ -2,12 +2,31 @@
 // screen glide from their old to their new position (Yee et al. 2001), new ones grow out
 // of the centre. Side B (artist-side.js) has the same interface.
 import { layoutRadial, LABEL_SIZE, NODE_DOT, CENTER_DOT, HOME_ID } from './radial.js';
-import { NO_PARENT_FAMILY } from './genres.js';
+import { NO_PARENT_FAMILY, OTHER_COLOR } from './genres.js';
 import { svgElement } from './svg.js';
 
-// Direction is told by lightness, not hue, so it never looks like a family colour and
-// survives every kind of colour blindness: light into the centre, mid grey out of it.
-const INCOMING = '#ece6d6', OUTGOING = '#8e9a8a';
+// Arrow colours: amber into the centre genre, teal out of it (original colours). In the
+// colour-blind safe and relation modes direction is told by lightness instead, so it never
+// looks like a family colour and survives every kind of colour blindness: light into the
+// centre, mid grey out of it.
+const ARROWS = { hue: { in: '#f0bd75', out: '#73d0c3' }, lightness: { in: '#ece6d6', out: '#8e9a8a' } };
+const arrows = model => ARROWS[(model?.colorMode ?? 'original') === 'original' ? 'hue' : 'lightness'];
+// A genre's colour and fill. Normally top-level genres are filled and the rest hollow. In
+// the relation mode the drill-down only tells "same family as the centre genre" (filled, in
+// its colour) from "another family" (hollow, grey, dimmer label), by fill and lightness
+// rather than hue; without a centre (the overview, search matches) colour has no job there
+// and every genre is grey.
+function nodeStyle(g, layout, model, isCenter) {
+  if (model.colorMode !== 'relation') {
+    const color = model.colorOf(g);
+    return { color, filled: isCenter || g.level === 0, label: g.level === 0 ? color : '#e5e4d4' };
+  }
+  const centre = layout.focus;
+  if (!centre) return { color: OTHER_COLOR, filled: true, label: OTHER_COLOR };
+  const same = g.id === centre.id || g.familyIds.some(f => centre.familyIds.includes(f));
+  return same ? { color: model.colorOf(centre), filled: true, label: '#e5e4d4' } : { color: OTHER_COLOR, filled: false, label: '#98a294' };
+}
+let legendModel = null;   // the model the legend's arrow colours follow (set when drawing)
 // Line style shows the kind of relation, colour and arrowhead its direction.
 const DASH = { parent: 'none', subgenre: 'none', component: '7 4', fusion: '7 4', influencedBy: '1.5 4', influenced: '1.5 4' };
 const VERB = { parent: 'has subgenre', subgenre: 'has subgenre', component: 'is part of the fusion genre', fusion: 'is part of the fusion genre', influencedBy: 'influenced', influenced: 'influenced' };
@@ -114,7 +133,10 @@ export const radialView = {
   //   { keep: id, mode: 'still' }   everything is drawn in place at once, without fades
   //                                 (for the GPU zoom-out, which needs a static image)
   entry: null,
-  legend: `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="arrow-key" style="background:${INCOMING}"></i>Arrow into the centre genre</span><span><i class="arrow-key" style="background:${OUTGOING}"></i>Arrow out of it</span><span class="radial-hint">+N: more branches below</span>`,
+  get legend() {
+    const a = arrows(legendModel), relation = legendModel?.colorMode === 'relation';
+    return `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="arrow-key" style="background:${a.in}"></i>Arrow into the centre genre</span><span><i class="arrow-key" style="background:${a.out}"></i>Arrow out of it</span>${relation ? `<span><i class="family-key"></i>Same family as the centre</span><span><i class="family-key family-key-other"></i>Another family</span>` : ''}<span class="radial-hint">+N: more branches below</span>`;
+  },
   layout: (graph, { model, center, families, query }) => layoutRadial(model, { center, families, query }),
   listed: layout => layout.nodes.map(n => n.genre),
   countText: layout => {
@@ -129,7 +151,9 @@ export const radialView = {
   draw({ defs, world, layout, model }) {
     if (radialView.entry?.mode === 'still') world.classList.add('radial-still');
     const { x: cx, y: cy } = layout.center, k = layout.emphasis ?? 1;
-    for (const [id, color] of [['radial-arrow-in', INCOMING], ['radial-arrow-out', OUTGOING]]) {
+    legendModel = model;
+    const arrow = arrows(model);
+    for (const [id, color] of [['radial-arrow-in', arrow.in], ['radial-arrow-out', arrow.out]]) {
       const marker = svgElement('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 9 * k, markerHeight: 9 * k, markerUnits: 'userSpaceOnUse', orient: 'auto' });
       marker.append(svgElement('path', { d: 'M0,0 L10,5 L0,10 Z', fill: color }));
       defs.append(marker);
@@ -150,7 +174,7 @@ export const radialView = {
     const edges = svgElement('g', { class: 'edges radial-edges' });
     for (const e of layout.edges) {
       const influence = e.kind === 'influencedBy' || e.kind === 'influenced', width = (influence ? 1.6 : 1.8) * Math.sqrt(k);
-      const path = svgElement('path', { d: e.d, class: 'graph-edge radial-edge', fill: 'none', stroke: e.direction === 'in' ? INCOMING : OUTGOING,
+      const path = svgElement('path', { d: e.d, class: 'graph-edge radial-edge', fill: 'none', stroke: arrow[e.direction],
         'stroke-width': width, 'stroke-opacity': influence ? .7 : .8, 'stroke-linecap': 'round',
         'stroke-dasharray': DASH[e.kind] === 'none' ? 'none' : DASH[e.kind].split(' ').map(v => v * Math.sqrt(k)).join(' '),
         'marker-end': `url(#radial-arrow-${e.direction})`, 'data-source': e.source, 'data-target': e.target, 'data-kind': e.kind });
@@ -163,17 +187,17 @@ export const radialView = {
     const nodes = svgElement('g', { class: 'nodes' }), moves = [];
     for (const n of layout.nodes) {
       if (n.id === HOME_ID) { nodes.append(homeNode(n, k, model)); moves.push([nodes.lastChild, n]); continue; }
-      const g = n.genre, color = model.colorOf(g), isCenter = n.ring === 0, left = Math.cos(n.angle) < -1e-9;
+      const g = n.genre, isCenter = n.ring === 0, left = Math.cos(n.angle) < -1e-9, style = nodeStyle(g, layout, model, isCenter), color = style.color;
       const group = svgElement('g', { class: `graph-node radial-node${isCenter ? ' radial-center' : ''}`, 'data-id': g.id, transform: `translate(${n.x},${n.y})`, 'aria-hidden': 'true' });
       // Overview dots grow with branch size, capped so neighbours never overlap (the +N label gives the exact count).
       const size = layout.mode === 'overview' ? Math.min(7.5, 2.5 + Math.sqrt(familySize.get(g.id) || 1) * .45) * k : (isCenter ? CENTER_DOT : NODE_DOT) * k;
       group.append(svgElement('circle', { class: 'hit-area', r: Math.max(size + 6, 10), fill: 'transparent' }));
-      group.append(svgElement('circle', { class: 'node-dot', r: size, fill: isCenter || g.level === 0 ? color : '#172019', stroke: color, 'stroke-width': 1.6 }));
+      group.append(svgElement('circle', { class: 'node-dot', r: size, fill: style.filled ? color : '#172019', stroke: color, 'stroke-width': 1.6 }));
       if (isCenter) {
         group.append(svgElement('text', { class: 'graph-label radial-center-label', y: -size - 12 * k, 'text-anchor': 'middle', fill: color, 'font-size': 22 * k }, g.name));
       } else {
         const more = layout.mode === 'overview' ? familySize.get(g.id) : model.children.get(g.id).filter(id => id !== layout.focus?.id).length;
-        const label = svgElement('text', { class: 'graph-label', x: left ? -size - 6 * k : size + 6 * k, y: 4 * k, 'text-anchor': left ? 'end' : 'start', transform: `rotate(${deg(n.angle) + (left ? 180 : 0)})`, fill: g.level === 0 ? color : '#e5e4d4', 'font-size': LABEL_SIZE * k, 'font-weight': g.level === 0 ? 700 : 400 });
+        const label = svgElement('text', { class: 'graph-label', x: left ? -size - 6 * k : size + 6 * k, y: 4 * k, 'text-anchor': left ? 'end' : 'start', transform: `rotate(${deg(n.angle) + (left ? 180 : 0)})`, fill: style.label, 'font-size': LABEL_SIZE * k, 'font-weight': g.level === 0 ? 700 : 400 });
         label.append(document.createTextNode(g.name));
         if (more) label.append(svgElement('tspan', { class: 'radial-more', dx: 5 * k, 'font-size': 10 * k }, `+${more}`));
         group.append(label);

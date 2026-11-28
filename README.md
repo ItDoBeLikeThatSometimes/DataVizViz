@@ -45,9 +45,9 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   Upstream genres are centred at the top and downstream genres at the bottom, so reading
   top to bottom follows the arrows.
 - Every link has an arrowhead (parent → subgenre, component → fusion genre, influencer →
-  influenced): solid for subgenre, dashed for fusion, dotted for influence; light arrows
-  point into the centre genre, grey arrows out of it (lightness, not hue, so direction never
-  looks like a family colour). Hover a link for the relation.
+  influenced): solid for subgenre, dashed for fusion, dotted for influence; amber arrows
+  point into the centre genre, teal arrows out of it (light and grey in the colour-blind safe
+  modes). Hover a link for the relation.
 - A genre with nothing above it gets an **All genres** node in the parent slot, a small gold
   record with no link (a way back, not a MusicBrainz relation).
 - The rings sit on a vinyl record (decoration only; each ring is a smooth track gap in the
@@ -116,6 +116,14 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
 - **Navigation:** a mouse wheel or trackpad pinch zooms at the pointer; drag or two-finger
   scroll pans; **Reset view** returns. With the chart focused: arrow keys pan, + / − zoom,
   Home / 0 reset, Escape clears the selection. **Export SVG** downloads the drawing.
+- **Colours** (menu at the top right of the chart): colour is a secondary cue (every genre is
+  labelled, and hue cannot tell 114 families apart). *Original*: 16 pastels cycled over the
+  families, lively but not colour-blind safe. *Colour-blind safe*: the eight largest families
+  (61% of the genres) get the dataviz skill's validated palette, all others a grey, and arrow
+  direction is shown by lightness; every neighbouring pair on the ring stays apart for
+  protan, deutan and tritan vision. *Same family vs other*: the drill-down only shows whether
+  a genre shares the centre genre's family (filled, in its colour) or not (hollow, grey).
+  The choice is remembered per browser.
 - **Magnifier** (button at the top right of the chart, or **M**): a lens follows the pointer
   and enlarges the chart under it (1.25–4×, slider or Ctrl + scroll). With it on, a click
   that misses every genre picks the nearest one, ringed in the lens first.

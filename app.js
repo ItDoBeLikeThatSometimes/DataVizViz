@@ -1,4 +1,4 @@
-import { loadGenreModel, LINK_LABEL, DATA_FILES, NO_PARENT_FAMILY, normalizeText } from './genres.js';
+import { loadGenreModel, LINK_LABEL, DATA_FILES, NO_PARENT_FAMILY, COLOR_MODES, normalizeText } from './genres.js';
 import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
 import { svgElement } from './svg.js';
 import { radialView, setSpinning, spinTransform, spinAngle } from './radial-view.js';
@@ -39,6 +39,7 @@ function initializeControls() {
   // Using any control stops a search walk in progress (choosing a search result then starts a new one).
   for (const bar of document.querySelectorAll('.explorer-toolbar, .filter-bar')) for (const type of ['click', 'change']) bar.addEventListener(type, stopWalk, true);
   $('record-select').addEventListener('change', event => selectGenre(event.target.value, true));
+  $('color-mode').addEventListener('change', event => setColorMode(event.target.value));
   $('zoom-in').addEventListener('click', () => zoomAt(1.2));
   $('zoom-out').addEventListener('click', () => zoomAt(1 / 1.2));
   $('fit').addEventListener('click', resetView);
@@ -662,10 +663,11 @@ function render() {
   $('export').disabled = !shown;
   $('graph-count').textContent = view.countText(layout);
   $('data-note-text').innerHTML = view.note(graph, layout, state);
-  $('connection-legend').innerHTML = view.legend; $('chart-title').textContent = view.title;
+  $('chart-title').textContent = view.title;
 
   panel.open = panelWanted(); if (!panel.open) closePanel(); else if (!panel.animating) setChartBeside(true);
-  drawChart(); updateBreadcrumb(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); resetView();
+  drawChart(); $('connection-legend').innerHTML = view.legend;   // after drawing: the legend follows the colour mode
+  updateBreadcrumb(); updateRecordOptions(); updateUnconnectedList(); updateDetails(); resetView();
   if (panel.open) fillPanel(false);
 }
 
@@ -965,6 +967,17 @@ chart.addEventListener('keydown', event => {
   else { const delta = { ArrowLeft: [-50, 0], ArrowRight: [50, 0], ArrowUp: [0, -50], ArrowDown: [0, 50] }[event.key]; if (delta) { container.scrollLeft += delta[0]; container.scrollTop += delta[1]; } }
 });
 
+// ---------------------------------------------------------------- colour modes
+// Original (lively, not colour-blind safe), colour-blind safe (eight validated family
+// colours + grey) and relation (same family as the centre vs another). See genres.js.
+function setColorMode(mode) {
+  stopWalk();
+  model.setColorMode(mode);
+  try { localStorage.setItem('branch.colors', model.colorMode); } catch {}
+  for (const button of $('family-filters').children) button.style.setProperty('--family-color', model.familyById.get(button.dataset.family).color);
+  render();
+}
+
 // ---------------------------------------------------------------- magnifier
 // A round lens that follows the pointer and shows the chart under it enlarged (1.25–4×), for
 // small screens and dense rings. It shows the live drawing (SVG <use> of the record and the
@@ -1075,6 +1088,8 @@ function exportSvg() {
 async function start() {
   try {
     model = await loadGenreModel();
+    try { const saved = localStorage.getItem('branch.colors'); if (COLOR_MODES.includes(saved)) model.setColorMode(saved); } catch {}
+    $('color-mode').value = model.colorMode;
     state = defaults();
     const drawn = model.genres.filter(g => g.connected).length;
     $('total-stat').textContent = model.genres.length.toLocaleString();

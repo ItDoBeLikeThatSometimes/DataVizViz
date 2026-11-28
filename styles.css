@@ -277,3 +277,8 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .lens-pick-label { fill:var(--gold); font:700 12px Arial,sans-serif; paint-order:stroke; stroke:#111613; stroke-width:4px; stroke-linejoin:round; }
 #chart.lens-on { cursor:none; }
 #chart.lens-on.dragging { cursor:grabbing; }
+.tool-select { display:flex; align-items:center; gap:7px; height:28px; padding:0 4px 0 11px; box-sizing:border-box; background:#111613e6; border:1px solid #454f3b; border-radius:14px; color:#a1ac9e; font-size:11px; }
+.tool-select select { background:transparent; border:0; color:#c7cdb7; font-size:11px; cursor:pointer; }
+.tool-select select option { background:#172019; }
+.family-key { display:inline-block; width:10px; height:10px; border-radius:50%; background:#c7cdb7; margin-right:4px; vertical-align:middle; }
+.family-key-other { background:transparent; border:1.5px solid #aab2a6; box-sizing:border-box; }

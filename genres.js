@@ -6,16 +6,25 @@ export const DATA_FILES = { genres: 'data/musicbrainz/genres.csv', relations: 'd
 export const NO_PARENT_FAMILY = '__no_parent';
 export const LINK_LABEL = { subgenre: 'Subgenre of', fusion: 'Fusion of (component genre)' };
 
-// Colours for top-level genres. Hue cannot tell 114 families apart, so only the eight
-// largest (61% of the connected genres) get a colour of their own; every other family
-// shares one neutral grey, and labels carry each genre's identity. The eight are the
-// dataviz skill's categorical palette, dark-surface steps, in its validated order: on the
-// overview ring (biggest families first, so these sit side by side) every neighbouring
-// pair stays apart for protan, deutan and tritan vision (OKLab ΔE ≥ 8.4) and for normal
-// vision (≥ 15); checked with its validate_palette script against the record (#050605).
-const PALETTE = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767'];
-const OTHER_COLOR = '#aab2a6';
-const NO_PARENT_COLOR = OTHER_COLOR;
+// Colours for top-level genres, in three selectable modes (the chart's Colours menu):
+//   original  16 pastels cycled over the families by size. Lively, but hue cannot tell 114
+//             families apart, and several pairs merge for colour-blind (and some for all)
+//             viewers; colour is a secondary cue there, labels carry identity.
+//   safe      only the eight largest families (61% of the connected genres) get a colour;
+//             every other family shares a grey. The eight are the dataviz skill's
+//             categorical palette (dark-surface steps) in its validated order: on the
+//             overview ring every neighbouring pair stays apart for protan, deutan and
+//             tritan vision (OKLab ΔE ≥ 8.4) and for normal vision (≥ 15), checked with its
+//             validate_palette script against the record (#050605).
+//   relation  the drill-down colours only "same family as the centre genre" (its colour)
+//             against "another family" (grey), which needs no hue to tell apart. Elsewhere
+//             (filters, side B) the original colours are used.
+export const COLOR_MODES = ['original', 'safe', 'relation'];
+const PALETTES = {
+  original: { colors: ['#edaa73', '#73d0c3', '#d8b4f8', '#ee8ca9', '#94c8f3', '#e1ca78', '#8fcf83', '#ef9b98', '#c9c9ef', '#d6b48c', '#9acacd', '#d0a9df', '#bacb82', '#f0bd75', '#7fb3df', '#d5a2b4'], cycle: true, other: '#9ca59b' },
+  safe: { colors: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767'], cycle: false, other: '#aab2a6' },
+};
+export const OTHER_COLOR = PALETTES.safe.other;   // "another family" in the relation mode
 
 const GENRE_COLUMNS = ['mbid', 'name', 'disambiguation', 'aliases', 'origin_areas', 'musicbrainz_url'];
 const RELATION_COLUMNS = ['genre_mbid', 'relation', 'related_mbid'];
@@ -141,12 +150,24 @@ export function buildGenreModel(genresText, relationsText) {
   for (const g of byId.values()) if (g.connected) counts.set(g.family, (counts.get(g.family) || 0) + 1);
   const familyIds = [...counts.keys()].filter(id => id !== NO_PARENT_FAMILY)
     .sort((a, b) => counts.get(b) - counts.get(a) || byId.get(a).name.localeCompare(byId.get(b).name));
-  const families = familyIds.map((id, i) => ({ id, name: byId.get(id).name, color: PALETTE[i] ?? OTHER_COLOR, count: counts.get(id) }));
-  if (counts.has(NO_PARENT_FAMILY)) families.push({ id: NO_PARENT_FAMILY, name: 'No subgenre parent', color: NO_PARENT_COLOR, count: counts.get(NO_PARENT_FAMILY) });
+  const families = familyIds.map(id => ({ id, name: byId.get(id).name, color: '', count: counts.get(id) }));
+  if (counts.has(NO_PARENT_FAMILY)) families.push({ id: NO_PARENT_FAMILY, name: 'No subgenre parent', color: '', count: counts.get(NO_PARENT_FAMILY) });
   const familyById = new Map(families.map(f => [f.id, f]));
 
   const genres = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-  return { genres, byId, links, parents, children, families, familyById, colorOf: g => familyById.get(g.family)?.color || NO_PARENT_COLOR };
+  const model = { genres, byId, links, parents, children, families, familyById, colorMode: 'original',
+    colorOf: g => familyById.get(g.family)?.color || model.otherColor };
+  /** Recolours the families for a colour mode (see COLOR_MODES). */
+  model.setColorMode = mode => {
+    const palette = PALETTES[mode] ?? PALETTES.original;
+    model.colorMode = COLOR_MODES.includes(mode) ? mode : 'original';
+    model.otherColor = palette.other;
+    families.forEach((f, i) => {
+      f.color = f.id === NO_PARENT_FAMILY ? palette.other : palette.cycle ? palette.colors[i % palette.colors.length] : palette.colors[i] ?? palette.other;
+    });
+  };
+  model.setColorMode('original');
+  return model;
 }
 
 function topologicalOrder(ids, parents, children) {
