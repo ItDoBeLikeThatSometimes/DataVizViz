@@ -7,7 +7,7 @@ import { startFpsMeter } from './fps-meter.js';
 import { loadGenreInfo, loadGenreTracks, panelContent, renderGenrePanel, renderArtistPanel } from './genre-panel.js';
 import { artistView } from './artist-side.js';
 import { searchArtists, loadArtist, loadArtistSummary, BusyError } from './artist.js';
-import { navigationPath, isUpstream, layoutRadial, CENTER_DOT } from './radial.js';
+import { navigationPath, isUpstream, layoutRadial, CENTER_DOT, NODE_DOT } from './radial.js';
 
 const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -289,11 +289,7 @@ const centreOf = cam => ({ s: cam.s, x: (container.scrollLeft + container.client
 function gpuMove(from, to, ms, ease, alive) {
   const end = fitted();
   prepareGpuLayer();
-  const place = e => {
-    const cam = camera(from.s * Math.pow(to.s / from.s, e), from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e);
-    const r = cam.s / end.s;   // relative to the fitted world transform
-    stage.style.transform = `translate(${cam.x - r * end.x}px, ${cam.y - r * end.y}px) scale(${r})`;
-  };
+  const place = e => holdCamera({ s: from.s * Math.pow(to.s / from.s, e), x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e }, end);
   place(0);   // before the next paint
   return new Promise(resolve => {
     let start = 0, finished = false;
@@ -308,6 +304,12 @@ function gpuMove(from, to, ms, ease, alive) {
     };
     requestAnimationFrame(() => requestAnimationFrame(now => { start = now; frame(now); }));   // drawn before moving
   });
+}
+// Show the chart through camera { s, x, y } (world point x, y at the centre) by moving the
+// stage, relative to the fitted world transform `end`.
+function holdCamera(at, end = fitted()) {
+  const cam = camera(at.s, at.x, at.y), r = cam.s / end.s;
+  stage.style.transform = `translate(${cam.x - r * end.x}px, ${cam.y - r * end.y}px) scale(${r})`;
 }
 function releaseGpu() {
   stage.style.transform = ''; stage.style.willChange = ''; stage.style.transformOrigin = ''; container.classList.remove('camera-moving');
@@ -386,37 +388,39 @@ async function walkTo(id) {
     if (Math.hypot(at.x - end.x, at.y - end.y) * scale > 1) { await gpuMove(at, end, 400, EASE_FN.out, alive); releaseGpu(); }
   };
 
-  // Up: fold the neighbours into the centre, then zoom out of it inside the level above.
-  // Up to a genre on screen: pan to it first (as when diving in), then draw the level above
-  // around it and pull the camera back. Its dot starts at the size it had and grows to a
-  // centre dot as the camera zooms out, so it never jumps.
-  const goUpTo = async (nextId, here, node) => {
+  // Up to a genre whose view shows the current one (its parent, a fusion component, an
+  // influence): the dive played backwards. The neighbours fade while the camera zooms out of
+  // the current genre until its dot is the size it has in the level above; that level then
+  // takes over around it, at the same camera, and fades in while the camera pans to its
+  // centre. On the last step that pan is also the window's pan (see openPanel), so the
+  // record goes straight to the left instead of to the middle first.
+  let handoff = null;
+  const goUpTo = async (nextId, here, coming, last) => {
     const alive = () => walk === w;
+    const c = layout.center, oldRadius = dotRadius(here) || CENTER_DOT;
+    const node = coming.byId.get(here), size = NODE_DOT * (coming.emphasis ?? 1) * fitScale(coming.bounds);
     prepareGpuLayer();
-    panFades(nextId, here, alive);
-    const before = dotRadius(nextId) * scale;   // its size on screen
-    await gpuMove(centreOf(fitted()), { s: scale, x: node.x, y: node.y }, WALK.pan, EASE_FN.inOut, alive);
+    const [copy] = lift([world.querySelector('.radial-center')]);
+    const out = { duration: WALK.zoomOut * .45, fill: 'forwards' };
+    copy?.querySelector('.graph-label')?.animate([{ opacity: 1 }, { opacity: 0 }], out);
+    fadeChart([{ opacity: 1 }, { opacity: 0 }], out.duration, [chart, recordBox]);   // the record too, as it fades in after a dive
+    await gpuMove({ s: scale, x: c.x, y: c.y }, { s: size / oldRadius, x: c.x, y: c.y }, WALK.zoomOut, EASE_FN.out, alive);
     if (!alive()) return releaseGpu();
-    draw(nextId, { keep: nextId, mode: 'still' });
-    releaseGpu(); prepareGpuLayer();
-    const c = layout.center, end = fitted(), radius = dotRadius(nextId);
-    const start = Math.min(end.s * GPU_MAX_ZOOM, Math.max(end.s * 1.6, before / radius));
-    const grow = before / (radius * start);   // < 1: the dot starts at its old size
-    const centre = world.querySelector('.radial-center');
-    if (centre && grow < 0.98) {   // the dot grows on the effects layer; the chart stays still
-      const [copy] = lift([centre]), dot = copy.querySelector('.node-dot');
-      for (const el of [...copy.children]) if (el !== dot) el.remove();
-      centre.style.visibility = ''; centre.querySelector('.node-dot').style.visibility = 'hidden';
-      fxHidden.push(centre.querySelector('.node-dot'));
-      dot.style.transformBox = 'fill-box'; dot.style.transformOrigin = 'center';
-      dot.animate([{ transform: `scale(${grow})` }, { transform: 'scale(1)' }], { duration: WALK.zoomOut, easing: 'cubic-bezier(.15,.65,.35,1)', fill: 'forwards' });
-    }
-    await gpuZoomOut(start, c.x, c.y, WALK.zoomOut, alive);
+    draw(nextId, { keep: here, mode: 'still' });
+    releaseGpu();
+    const from = { s: scale, x: node.x, y: node.y }, ms = last ? PANEL.pan : WALK.pan;
+    prepareGpuLayer();
+    const [kept] = lift([world.querySelector(`.radial-node[data-id="${CSS.escape(here)}"]`)]);
+    kept?.querySelector('.graph-label')?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, fill: 'backwards' });
+    fadeChart([{ opacity: 0 }, { opacity: 1 }], ms, [chart, recordBox]);
+    if (last) { handoff = from; return holdCamera(from); }   // openPanel pans on from here
+    await gpuMove(from, centreOf(fitted()), ms, EASE_FN.inOut, alive);
+    releaseGpu();
   };
 
-  const goUp = async (nextId, here) => {
-    const target = nextId && layout.byId.get(nextId);
-    if (target) return goUpTo(nextId, here, target);
+  const goUp = async (nextId, here, last) => {
+    const coming = nextId ? layoutRadial(model, { center: nextId, families: [...state.families] }) : null;
+    if (coming?.byId.has(here) && dotRadius(here)) return goUpTo(nextId, here, coming, last);
     // Out to the overview (no dot to pan to): fold into the current genre and pull back.
     const c = layout.center, centreScreen = here ? dotRadius(here) * scale : 0;
     // Promote the chart to its own GPU layer now, at normal size: the browser then keeps
@@ -442,9 +446,12 @@ async function walkTo(id) {
     const here = state.selectedId;
     const up = isUpstream(model, here, nextId);
     setSpinning(up ? -1 : 1);   // the record turns back when zooming out
-    await (up ? goUp : goDown)(nextId, here);
+    await (up ? goUp : goDown)(nextId, here, i === steps.length - 1);
   }
-  if (walk === w) { walk = null; setSpinning(false); if (panelWanted()) await openPanel(); }
+  const from = handoff;
+  handoff = null;
+  if (walk === w) { walk = null; setSpinning(false); if (panelWanted()) return openPanel(from); }
+  if (from) releaseGpu();
 }
 // ---------------------------------------------------------------- genre panel
 // When the drill-down comes to rest on a genre, the camera pans so the record sits on the
@@ -484,12 +491,14 @@ function closePanel() {
   world?.querySelector('.callout-link')?.remove();
 }
 // Pan from the centred view to the left area, then draw the line and the outline.
-async function openPanel() {
+// start: a camera ({ s, x, y }, the world point at the centre) to pan from instead, held by
+// a walk that zoomed out (its fades are still running and end with this pan).
+async function openPanel(start = null) {
   const from = fitted();
   panel.animating = !reducedMotion();   // set first: resetView would draw the finished outline
   panel.open = true; resetView();      // fits into the left area and sets the end camera
-  if (!panel.animating) { setChartBeside(true); drawCallout(false); return fillPanel(false, true); }   // reduced motion: still an arrival
-  await gpuMove(centreOf(from), centreOf(fitted()), PANEL.pan, EASE_FN.inOut, () => panel.open);
+  if (!panel.animating) { releaseGpu(); setChartBeside(true); drawCallout(false); return fillPanel(false, true); }   // reduced motion: still an arrival
+  await gpuMove(start ?? centreOf(from), centreOf(fitted()), PANEL.pan, EASE_FN.inOut, () => panel.open);
   releaseGpu();
   if (!panel.open) return;
   setChartBeside(true);   // after the pan: the record is already left of the window
@@ -731,11 +740,9 @@ function fxClear() {
   for (const el of fxHidden) el.style.visibility = '';
   fxHidden = []; fxWorld.replaceChildren();
 }
-// Fade the whole chart (one composited layer, no redraw); undone by releaseGpu.
-function fadeChart(keyframes, ms) {
-  const a = chart.animate(keyframes, { duration: ms, fill: 'forwards' });
-  chartFades.push(a);
-  return a;
+// Fade the whole chart and the record (composited layers, no redraw); undone by releaseGpu.
+function fadeChart(keyframes, ms, layers = [chart]) {
+  for (const el of layers) chartFades.push(el.animate(keyframes, { duration: ms, fill: 'forwards' }));
 }
 
 // ---------------------------------------------------------------- view transform
