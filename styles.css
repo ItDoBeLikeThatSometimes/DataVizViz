@@ -271,11 +271,15 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .tool-button svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; }
 .tool-button:hover { background:#2d392b; }
 .tool-button[aria-pressed="true"] { border-color:var(--gold); color:var(--gold); }
-.lens-zoom { display:flex; background:#111613e6; border:1px solid #454f3b; border-radius:14px; overflow:hidden; }
+.lens-zoom { display:flex; align-items:center; gap:8px; height:28px; padding:0 10px; box-sizing:border-box; background:#111613e6; border:1px solid #454f3b; border-radius:14px; }
 .lens-zoom[hidden] { display:none; }
-.lens-zoom button { height:26px; min-width:32px; background:transparent; border:0; color:#a1ac9e; font-size:11px; cursor:pointer; }
-.lens-zoom button:hover { color:var(--paper); }
-.lens-zoom button[aria-pressed="true"] { background:#2d392b; color:var(--gold); }
+.lens-zoom input { width:96px; accent-color:var(--gold); cursor:pointer; }
+.lens-zoom output { min-width:34px; font-size:11px; color:var(--gold); text-align:right; font-variant-numeric:tabular-nums; }
+.tool-help { position:absolute; top:36px; right:0; width:270px; padding:11px 13px; background:#222b21f5; border:1px solid #748267; border-radius:4px; box-shadow:0 6px 30px #0006; font-size:11px; line-height:1.6; color:#bdc8af; pointer-events:none; opacity:0; transform:translateY(-3px); transition:opacity .15s, transform .15s; }
+.tool-help strong { display:block; font:17px Georgia,serif; color:var(--paper); margin-bottom:4px; }
+.tool-help span { display:block; margin-top:6px; }
+.tool-help kbd { font:10px ui-monospace,Consolas,monospace; padding:1px 5px; border:1px solid #748267; border-radius:3px; color:var(--paper); }
+#lens-toggle:hover ~ .tool-help, #lens-toggle:focus-visible ~ .tool-help { opacity:1; transform:none; transition-delay:.25s; }
 .lens-clip, .lens-clip * { pointer-events:none; }
 .lens-clip { position:absolute; overflow:hidden; z-index:5; }
 .lens { position:absolute; left:0; top:0; border-radius:50%; overflow:hidden; background:#111613; border:2px solid var(--gold); box-shadow:0 8px 28px #000b, inset 0 0 0 1px #0008; will-change:transform; }

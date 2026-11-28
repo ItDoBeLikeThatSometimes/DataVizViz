@@ -918,6 +918,13 @@ container.addEventListener('wheel', event => {
   const pinch = event.ctrlKey || event.metaKey;
   if (!pinch && !isMouseWheel(event)) return;   // trackpad scrolling: let the chart pan
   event.preventDefault();
+  // With the magnifier on, Ctrl + wheel (and a trackpad pinch, which arrives the same way)
+  // sets the lens's zoom instead of the chart's.
+  if (pinch && lens.on) {
+    const step = isMouseWheel(event) ? (event.deltaY < 0 ? 1.12 : 1 / 1.12) : Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) * .01);
+    pointer = { x: event.clientX, y: event.clientY };
+    return setLens(true, lens.zoom * step);
+  }
   const rect = container.getBoundingClientRect(), x = event.clientX - rect.left, y = event.clientY - rect.top;
   // A wheel notch (with or without Ctrl) zooms 1.2×; a pinch zooms smoothly with its small steps.
   const factor = isMouseWheel(event) ? (event.deltaY < 0 ? 1.2 : 1 / 1.2) : Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) * .01);
@@ -968,11 +975,11 @@ chart.addEventListener('keydown', event => {
 });
 
 // ---------------------------------------------------------------- magnifier
-// A round lens that follows the pointer and shows the chart under it enlarged (1.5–3×), for
+// A round lens that follows the pointer and shows the chart under it enlarged (1.25–4×), for
 // small screens and dense rings. It shows the live drawing (SVG <use> of the record and the
 // chart), so highlights and labels match. With the lens on, a click that misses every
 // genre picks the one nearest the pointer (within LENS.snap px), ringed in the lens first.
-const LENS = { radius: 125, snap: 14, zooms: [1.5, 2, 3] };
+const LENS = { radius: 125, snap: 14, min: 1.25, max: 4 };
 const lens = { on: false, zoom: 2, pick: null };
 let pointer = null;   // last pointer position over the chart (client coordinates)
 const lensBox = $('lens');
@@ -986,17 +993,18 @@ lensBox.style.width = lensBox.style.height = `${2 * LENS.radius}px`;
 lensBox.append(lensSvg);
 
 function setLens(on, zoom = lens.zoom) {
-  lens.on = on; lens.zoom = zoom;
+  lens.on = on; lens.zoom = Math.round(Math.max(LENS.min, Math.min(LENS.max, zoom)) * 100) / 100;
   $('lens-toggle').setAttribute('aria-pressed', String(on));
   $('lens-zoom').hidden = !on;
-  for (const b of $('lens-zoom').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.zoom) === zoom));
+  $('lens-zoom-range').value = lens.zoom;
+  $('lens-zoom-value').textContent = `${lens.zoom.toFixed(1)}×`;
   chart.classList.toggle('lens-on', on);
-  try { localStorage.setItem('branch.lens', on ? String(zoom) : 'off'); } catch {}
+  try { localStorage.setItem('branch.lens', on ? String(lens.zoom) : 'off'); } catch {}
   moveLens();
 }
 $('lens-toggle').addEventListener('click', () => setLens(!lens.on));
-$('lens-zoom').addEventListener('click', event => { const z = Number(event.target.dataset?.zoom); if (z) setLens(true, z); });
-try { const saved = Number(localStorage.getItem('branch.lens')); if (LENS.zooms.includes(saved)) setLens(true, saved); } catch {}
+$('lens-zoom-range').addEventListener('input', event => setLens(true, Number(event.target.value)));
+try { const saved = Number(localStorage.getItem('branch.lens')); if (saved >= LENS.min && saved <= LENS.max) setLens(true, saved); } catch {}
 
 // The genre (or link) under the pointer; with the lens on, else the nearest genre in reach.
 function pick(element, x, y) {
