@@ -31,6 +31,7 @@ function initializeControls() {
     });
     $('family-filters').append(button);
   }
+  initializeFamilyFold();
   $('select-all-families').addEventListener('click', () => { state.families = defaults().families; render(); });
   $('clear-families').addEventListener('click', () => { state.families.clear(); render(); });
   initializeSearch();
@@ -49,6 +50,32 @@ function initializeControls() {
     renderPending = true;
     requestAnimationFrame(() => { renderPending = false; applyTransform(); });
   }).observe(container);
+}
+
+// The main-genre buttons take two rows and a fading part of the third until "Show all" is
+// pressed, so the 115 buttons do not push the chart down the page. Tabbing into a hidden
+// button opens the list.
+const familyFold = { open: false };
+function initializeFamilyFold() {
+  const list = $('family-filters'), toggle = $('family-more');
+  list.classList.add('collapsible');
+  const layoutFold = () => {
+    const first = list.firstElementChild;
+    if (!first) return;
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0, row = first.offsetHeight + gap;
+    const closed = 2 * row + 0.55 * first.offsetHeight, fits = list.scrollHeight <= closed + row * 0.5;
+    toggle.hidden = fits;
+    const open = familyFold.open || fits;
+    list.classList.toggle('collapsed', !open);
+    list.style.setProperty('--fade', `${Math.round(first.offsetHeight * 0.9)}px`);
+    list.style.maxHeight = `${open ? list.scrollHeight : closed}px`;
+    toggle.textContent = familyFold.open ? 'Show fewer main genres ▴' : `Show all ${model.families.length} main genres ▾`;
+    toggle.setAttribute('aria-expanded', String(familyFold.open));
+  };
+  toggle.addEventListener('click', () => { familyFold.open = !familyFold.open; layoutFold(); });
+  list.addEventListener('focusin', () => { if (!familyFold.open && !toggle.hidden) { familyFold.open = true; layoutFold(); } });
+  new ResizeObserver(layoutFold).observe(list.parentElement);
+  layoutFold();
 }
 
 function syncControls() {

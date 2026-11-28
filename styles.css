@@ -291,3 +291,8 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .history-nav button:hover:not(:disabled) { background:#2d392b; color:var(--gold); border-color:var(--gold); }
 .history-nav button:disabled { opacity:.35; cursor:default; }
 #chart.mouse-focus { outline:none; }   /* the focus outline is for keyboard users */
+/* Main-genre buttons: two rows and a fading third until expanded. */
+.family-filters.collapsible { overflow:hidden; transition:max-height .35s ease; }
+.family-filters.collapsed { -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fade,30px)),transparent); mask-image:linear-gradient(to bottom,#000 calc(100% - var(--fade,30px)),transparent); }
+.family-more { margin-top:-10px; background:none; border:0; padding:2px 0; color:var(--gold); font-size:12px; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+.family-more[hidden] { display:none; }
