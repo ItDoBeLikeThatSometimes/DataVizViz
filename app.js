@@ -315,6 +315,7 @@ function releaseGpu() {
   stage.style.transform = ''; stage.style.willChange = ''; stage.style.transformOrigin = ''; container.classList.remove('camera-moving');
   for (const a of chartFades) a.cancel();
   chartFades = []; fxClear();
+  moveLens();
 }
 const EASE_FN = {
   out: t => 1 - Math.pow(1 - t, 3),
@@ -699,7 +700,7 @@ function liftRecord(defs, still) {
   if (!vinyl) return;
   const svg = svgElement('svg', {}), ownDefs = svgElement('defs');
   for (const id of ['vinyl-grooves', 'vinyl-sheen']) { const d = defs.querySelector(`#${id}`); if (d) ownDefs.append(d); }
-  recordWorld = svgElement('g');
+  recordWorld = svgElement('g', { id: 'record-world' });
   svg.append(ownDefs, recordWorld);
   const spin = vinyl.querySelector('.vinyl-spin');
   spin?.remove();
@@ -708,7 +709,7 @@ function liftRecord(defs, still) {
   if (spin) {
     const { cx, cy, r } = spin.dataset, R = Number(r) * 1.08;   // a little room for the rim arcs' stroke
     spinAt = { x: Number(cx) - R, y: Number(cy) - R, size: 2 * R };
-    spin.removeAttribute('transform');
+    spin.removeAttribute('transform'); spin.id = 'record-spin';
     const box = svgElement('svg', { viewBox: `${spinAt.x} ${spinAt.y} ${spinAt.size} ${spinAt.size}` }), spinDefs = svgElement('defs');
     const path = defs.querySelector('#vinyl-print-path'); if (path) spinDefs.append(path);
     box.append(spinDefs, spin);
@@ -760,6 +761,7 @@ function applyTransform() {
   stage.style.height = `${Math.max(container.clientHeight - 2, box.height * scale + 32)}px`;
   $('zoom-value').textContent = `${Math.round(scale * 100)}%`;
   view.highlight(world, layout, hoveredId || state.selectedId);
+  placeTools(); moveLens();
   if (panel.open && !panel.animating) drawCallout(false);
 }
 const bounds = () => layout.bounds ?? { x: 0, y: 0, width: layout.width, height: layout.height };
@@ -898,8 +900,9 @@ function showTooltip(event, target) {
     tooltip.innerHTML = `<strong style="color:${model.colorOf(g)}">${escapeHtml(g.name)}</strong><span>${parents ? `Parents: ${escapeHtml(parents)}` : genreKind(g)}</span><span>Click to inspect</span>`;
   }
   tooltip.hidden = false;
-  tooltip.style.left = `${Math.max(8, Math.min(event.clientX + 16, window.innerWidth - tooltip.offsetWidth - 12))}px`;
-  tooltip.style.top = `${Math.max(8, Math.min(event.clientY + 16, window.innerHeight - tooltip.offsetHeight - 12))}px`;
+  const gap = lens.on ? LENS.radius + 10 : 16;   // beside the lens, not over it
+  tooltip.style.left = `${Math.max(8, Math.min(event.clientX + gap, window.innerWidth - tooltip.offsetWidth - 12))}px`;
+  tooltip.style.top = `${Math.max(8, Math.min(event.clientY + gap * .4, window.innerHeight - tooltip.offsetHeight - 12))}px`;
 }
 
 // ---------------------------------------------------------------- pointer and keyboard
@@ -919,6 +922,7 @@ container.addEventListener('wheel', event => {
   // A wheel notch (with or without Ctrl) zooms 1.2×; a pinch zooms smoothly with its small steps.
   const factor = isMouseWheel(event) ? (event.deltaY < 0 ? 1.2 : 1 / 1.2) : Math.exp(-Math.max(-50, Math.min(50, event.deltaY)) * .01);
   zoomAt(factor, x, y);
+  moveLens();
 }, { passive: false });
 chart.addEventListener('mousedown', event => {
   if (event.button !== 0) return;
@@ -929,36 +933,118 @@ document.addEventListener('mousemove', event => {
   if (!drag) return;
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
   if (Math.hypot(dx, dy) > 4) dragged = true;
-  if (dragged) { chart.classList.add('dragging'); container.scrollLeft = drag.left - dx; container.scrollTop = drag.top - dy; $('tooltip').hidden = true; }
+  if (dragged) { chart.classList.add('dragging'); container.scrollLeft = drag.left - dx; container.scrollTop = drag.top - dy; $('tooltip').hidden = true; moveLens(); }
 });
 chart.addEventListener('mousemove', event => {
+  pointer = { x: event.clientX, y: event.clientY };
   if (drag) return;
-  const target = event.target.closest('.graph-node,.graph-edge,.open-branch');
+  const target = pick(event.target, event.clientX, event.clientY);
   const id = target?.dataset.id || target?.dataset.target || '';
   if (id !== hoveredId) { hoveredId = id; view.highlight(world, layout, id || state.selectedId); }
   if (target) showTooltip(event, target); else $('tooltip').hidden = true;
+  moveLens();
 });
 document.addEventListener('mouseup', event => {
   if (!drag || event.button !== 0) return;
   drag = null; chart.classList.remove('dragging');
   if (!dragged) {
-    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.graph-node,.graph-edge,.open-branch');
+    const target = pick(document.elementFromPoint(event.clientX, event.clientY), event.clientX, event.clientY);
     if (target?.dataset.openId) openBranch(target.dataset.openId);
     else if (target) travelTo(target.dataset.id ?? target.dataset.target);   // '' = All genres
   }
 });
-const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
+const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; pointer = null; moveLens(); $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
 window.addEventListener('blur', clearHover);
 chart.addEventListener('mouseleave', clearHover);
 chart.addEventListener('keydown', event => {
   if (!layout) return;
   if (['+', '=', '-', '0', 'Home', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) event.preventDefault();
-  if (event.key === '+' || event.key === '=') zoomAt(1.2);
+  if (event.key === 'm' || event.key === 'M') setLens(!lens.on);
+  else if (event.key === '+' || event.key === '=') zoomAt(1.2);
   else if (event.key === '-') zoomAt(1 / 1.2);
   else if (event.key === '0' || event.key === 'Home') resetView();
   else if (event.key === 'Escape') { hoveredId = ''; $('tooltip').hidden = true; if (!finishWalk()) selectGenre(''); }
   else { const delta = { ArrowLeft: [-50, 0], ArrowRight: [50, 0], ArrowUp: [0, -50], ArrowDown: [0, 50] }[event.key]; if (delta) { container.scrollLeft += delta[0]; container.scrollTop += delta[1]; } }
 });
+
+// ---------------------------------------------------------------- magnifier
+// A round lens that follows the pointer and shows the chart under it enlarged (2–4×), for
+// small screens and dense rings. It shows the live drawing (SVG <use> of the record and the
+// chart), so highlights and labels match. With the lens on, a click that misses every
+// genre picks the one nearest the pointer (within LENS.snap px), ringed in the lens first.
+const LENS = { radius: 92, snap: 14, zooms: [2, 3, 4] };
+const lens = { on: false, zoom: 3, pick: null };
+let pointer = null;   // last pointer position over the chart (client coordinates)
+const lensBox = $('lens');
+const lensSvg = svgElement('svg', { viewBox: `0 0 ${2 * LENS.radius} ${2 * LENS.radius}` });
+const lensView = svgElement('g'), lensSpin = svgElement('use', { href: '#record-spin' }), lensSpinWorld = svgElement('g');
+lensSpinWorld.append(lensSpin);
+lensView.append(svgElement('use', { href: '#record-world' }), lensSpinWorld, svgElement('use', { href: '#graph-world' }));
+const lensRing = svgElement('circle', { class: 'lens-pick', r: 0 });
+lensSvg.append(lensView, lensRing, svgElement('circle', { class: 'lens-aim', cx: LENS.radius, cy: LENS.radius, r: 3 }));
+lensBox.style.width = lensBox.style.height = `${2 * LENS.radius}px`;
+lensBox.append(lensSvg);
+
+function setLens(on, zoom = lens.zoom) {
+  lens.on = on; lens.zoom = zoom;
+  $('lens-toggle').setAttribute('aria-pressed', String(on));
+  $('lens-zoom').hidden = !on;
+  for (const b of $('lens-zoom').querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.zoom) === zoom));
+  chart.classList.toggle('lens-on', on);
+  try { localStorage.setItem('branch.lens', on ? String(zoom) : 'off'); } catch {}
+  moveLens();
+}
+$('lens-toggle').addEventListener('click', () => setLens(!lens.on));
+$('lens-zoom').addEventListener('click', event => { const z = Number(event.target.dataset?.zoom); if (z) setLens(true, z); });
+try { const saved = Number(localStorage.getItem('branch.lens')); if (LENS.zooms.includes(saved)) setLens(true, saved); } catch {}
+
+// The genre (or link) under the pointer; with the lens on, else the nearest genre in reach.
+function pick(element, x, y) {
+  const direct = element?.closest?.('.graph-node,.graph-edge,.open-branch');
+  if (!lens.on || direct?.classList.contains('graph-node') || !world) return direct ?? null;
+  let best = null, bestDistance = LENS.snap;
+  for (const node of world.querySelectorAll('.graph-node')) {
+    const dot = node.querySelector('.node-dot') ?? node.querySelector('circle:not(.hit-area)');
+    if (!dot) continue;
+    const r = dot.getBoundingClientRect(), d = Math.hypot(r.x + r.width / 2 - x, r.y + r.height / 2 - y) - r.width / 2;
+    if (d < bestDistance) { best = node; bestDistance = d; }
+  }
+  return best ?? direct ?? null;
+}
+
+// Place the lens at the pointer and aim it (once per frame at most).
+let lensFrame = 0;
+function moveLens() {
+  if (!lensFrame) lensFrame = requestAnimationFrame(() => { lensFrame = 0; drawLens(); });
+}
+function drawLens() {
+  const moving = container.classList.contains('camera-moving') || walk || flipping || drag && dragged;
+  if (!lens.on || !pointer || !world || moving) { lensBox.hidden = true; return; }
+  const clip = $('lens-clip').getBoundingClientRect(), stageBox = stage.getBoundingClientRect();
+  if (pointer.x < clip.left || pointer.x > clip.right || pointer.y < clip.top || pointer.y > clip.bottom) { lensBox.hidden = true; return; }
+  const R = LENS.radius, M = lens.zoom, sx = pointer.x - stageBox.left, sy = pointer.y - stageBox.top;
+  lensBox.hidden = false;
+  lensBox.style.transform = `translate(${pointer.x - clip.left - R}px, ${pointer.y - clip.top - R}px)`;
+  lensView.setAttribute('transform', `translate(${R} ${R}) scale(${M}) translate(${-sx} ${-sy})`);
+  // The record's turning label sits in its own layer; show it at its current angle.
+  const spin = document.getElementById('record-spin');
+  lensSpin.style.display = spin ? '' : 'none';
+  if (spin) lensSpinWorld.setAttribute('transform', `${world.getAttribute('transform')} rotate(${spinAngle()} ${spin.dataset.cx} ${spin.dataset.cy})`);
+  // Ring the genre a click would pick.
+  const node = hoveredId && world.querySelector(`.graph-node[data-id="${CSS.escape(hoveredId)}"]`);
+  const dot = node && (node.querySelector('.node-dot') ?? node.querySelector('circle:not(.hit-area)'));
+  if (dot) {
+    const r = dot.getBoundingClientRect();
+    Object.entries({ cx: R + (r.x + r.width / 2 - pointer.x) * M, cy: R + (r.y + r.height / 2 - pointer.y) * M, r: r.width / 2 * M + 5 }).forEach(([k, v]) => lensRing.setAttribute(k, v));
+  } else lensRing.setAttribute('r', 0);
+}
+// The tools sit at the top right of the chart area, and the lens is clipped to it.
+function placeTools() {
+  const right = frame.clientWidth - (container.offsetLeft + container.clientWidth);
+  $('chart-tools').style.right = `${right + 14}px`;
+  Object.assign($('lens-clip').style, { left: `${container.offsetLeft}px`, top: `${container.offsetTop}px`, width: `${container.clientWidth}px`, height: `${container.clientHeight}px` });
+}
+container.addEventListener('scroll', moveLens);
 
 // ---------------------------------------------------------------- export
 
