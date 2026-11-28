@@ -64,3 +64,33 @@ test('artist search forgives typos and puts well-known artists first', () => {
   const exact = rankArtists([{ name: 'Flume', score: 100, listens: 9000000 }, { name: 'Flumé', score: 80, listens: 2000 }]);
   assert.equal(exact[0].name, 'Flume');
 });
+
+// Label boxes on side B: each genre's label runs outward from its dot along its angle.
+// Boxes are rotated rectangles; two overlap when no separating axis exists.
+function labelBoxes(layout) {
+  const k = layout.emphasis, out = [];
+  for (const n of layout.nodes) {
+    const w = (n.genre.name.length + String(n.count).length + 1.5) * 0.52 * 12.5 * k, h = 12.5 * k * 0.9;
+    const r0 = n.r + n.size + 6 * k, u = [Math.cos(n.angle), Math.sin(n.angle)], v = [-u[1], u[0]];
+    out.push({ n, c: [layout.center.x + (r0 + w / 2) * u[0], layout.center.y + (r0 + w / 2) * u[1]], u, v, hw: w / 2, hh: h / 2 });
+    out.push({ n, dot: true, c: [n.x, n.y], u, v, hw: n.size, hh: n.size });
+  }
+  return out;
+}
+const project = (b, axis) => { const c = b.c[0] * axis[0] + b.c[1] * axis[1], e = b.hw * Math.abs(b.u[0] * axis[0] + b.u[1] * axis[1]) + b.hh * Math.abs(b.v[0] * axis[0] + b.v[1] * axis[1]); return [c - e, c + e]; };
+const boxesOverlap = (a, b) => [a.u, a.v, b.u, b.v].every(axis => { const p = project(a, axis), q = project(b, axis); return p[1] > q[0] + 0.5 && q[1] > p[0] + 0.5; });
+
+test('side B genre labels never overlap each other or the dots, for crowded artists too', () => {
+  let seed = 11; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const inFamily = name => model.genres.filter(g => g.connected && model.familyById.get(g.family)?.name === name);
+  for (let s = 0; s < 60; s++) {
+    const genres = [];
+    for (const [family, n] of [['Electronic', 3 + s % 25], ['Rock', s % 9], ['Jazz', s % 4], ['Pop', s % 6]])
+      for (const g of inFamily(family).sort(() => rand() - 0.5).slice(0, n)) genres.push({ id: g.id, name: g.mbName, count: 2 + Math.floor(rand() ** 2 * 20) });
+    const layout = layoutArtist(model, { name: 'Test', genres }), boxes = labelBoxes(layout);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      if (boxes[i].n === boxes[j].n || boxes[i].dot && boxes[j].dot) continue;
+      assert(!boxesOverlap(boxes[i], boxes[j]), `${boxes[i].n.genre.name} and ${boxes[j].n.genre.name} overlap (${layout.nodes.length} genres)`);
+    }
+  }
+});

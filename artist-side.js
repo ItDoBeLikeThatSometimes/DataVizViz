@@ -62,6 +62,19 @@ export function layoutArtist(model, artist) {
   };
 }
 
+// Middle of the widest angular gap between genres (going round the circle); straight up
+// when there are no genres.
+function widestGap(angles) {
+  if (!angles.length) return -Math.PI / 2;
+  const sorted = angles.map(a => ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).sort((a, b) => a - b);
+  let best = { size: -1, mid: -Math.PI / 2 };
+  sorted.forEach((a, i) => {
+    const next = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + 2 * Math.PI, size = next - a;
+    if (size > best.size) best = { size, mid: a + size / 2 };
+  });
+  return best.mid;
+}
+
 const arcPath = (cx, cy, r0, r1, a0, a1) => {
   const p = (r, a) => `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`, large = a1 - a0 > Math.PI ? 1 : 0;
   if (a1 - a0 >= 2 * Math.PI - 1e-6) return `M${cx + r1},${cy} A${r1},${r1} 0 1,1 ${cx - r1},${cy} A${r1},${r1} 0 1,1 ${cx + r1},${cy} M${cx + r0},${cy} A${r0},${r0} 0 1,0 ${cx - r0},${cy} A${r0},${r0} 0 1,0 ${cx + r0},${cy}Z`;
@@ -103,11 +116,16 @@ export const artistView = {
       t.append(svgElement('textPath', { href: `#${id}`, startOffset: '50%', 'text-anchor': 'middle' }, name));
       guides.append(t);
     });
-    // Vote scale: rings for the most and the fewest votes.
+    // Vote scale: rings for the most and the fewest votes, labelled along the ring in the
+    // widest gap between genres, so no genre's label runs over them.
     const votes = n => `${n} ${n === 1 ? 'vote' : 'votes'}`;
+    const gapAngle = widestGap(layout.nodes.map(n => n.angle));
     for (const [r, text] of layout.max === layout.min ? [[layout.rIn, votes(layout.max)]] : [[layout.rIn, votes(layout.max)], [layout.rOut, votes(layout.min)]]) {
       guides.append(svgElement('circle', { cx, cy, r, class: 'artist-scale' }));
-      guides.append(svgElement('text', { x: cx + 6, y: cy - r - 5, class: 'artist-scale-label', 'font-size': 9.5 * k }, text));
+      const size = 9.5 * k, lower = Math.sin(gapAngle) > 0, rr = r + (lower ? size * 0.9 : 4);   // glyphs just outside the ring line
+      const x = cx + rr * Math.cos(gapAngle), y = cy + rr * Math.sin(gapAngle);
+      guides.append(svgElement('text', { x, y, class: 'artist-scale-label', 'font-size': size, 'text-anchor': 'middle',
+        transform: `rotate(${deg(gapAngle) + (lower ? -90 : 90)} ${x} ${y})` }, text));
     }
     world.append(guides);
 
