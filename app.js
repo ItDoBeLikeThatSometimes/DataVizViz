@@ -251,7 +251,9 @@ function goToGenre(id) {
 //         the current neighbours fold into the centre genre, then the level above is drawn
 //         with the camera on that genre (same place, same size) and zooms out to fit.
 // Esc skips to the end; clicking anything stops the walk.
-const WALK = { pan: 550, zoomIn: 600, fold: 380, zoomOut: 850, pause: 420 };
+// Durations in ms. Tuned for smooth frames: with the chart no longer redrawn per frame the
+// moves stopped losing time to lag, so they were lengthened to keep the same feel.
+const WALK = { pan: 750, zoomIn: 820, fold: 480, zoomOut: 1150, pause: 450 };
 const EASE = { inOut: 'cubic-bezier(.45,0,.55,1)', in: 'cubic-bezier(.55,0,.85,.35)', out: 'cubic-bezier(.15,.65,.35,1)' };
 let walk = null;
 // Stopping part-way redraws the current genre plainly (no zoomed camera or faded marks left).
