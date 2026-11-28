@@ -466,8 +466,9 @@ let genreTracks = null; // data/genre_info/genre_tracks.json: a genre-tagged alb
 const panelWanted = () => (view?.centerOnSelect && layout?.mode === 'focus' || layout?.mode === 'artist') && !walk && !flipping;
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The part of the chart the drawing is fitted into: all of it, or left of the window.
+let keepBeside = false;   // keep the chart left of the window while it is closed (during a flip)
 function chartArea() {
-  return panel.open ? { x: 0, width: Math.min(container.clientWidth, panelRect().x0) - 12 } : { x: 0, width: container.clientWidth };
+  return panel.open || keepBeside ? { x: 0, width: Math.min(container.clientWidth, panelRect().x0) - 12 } : { x: 0, width: container.clientWidth };
 }
 // The window's place, measured on the chart frame (not the chart area, which shrinks to
 // the space left of the window while it is open).
@@ -486,7 +487,7 @@ function setChartBeside(on) {
 }
 function closePanel() {
   panel.open = false; panel.animating = false;
-  setChartBeside(false);
+  setChartBeside(keepBeside);
   $('callout').replaceChildren(); $('genre-panel').hidden = true;
   $('genre-panel').replaceChildren(); delete $('genre-panel').dataset.shown;   // also stops a playing Spotify player
   world?.querySelector('.callout-link')?.remove();
@@ -499,7 +500,10 @@ async function openPanel(start = null) {
   panel.animating = !reducedMotion();   // set first: resetView would draw the finished outline
   panel.open = true; resetView();      // fits into the left area and sets the end camera
   if (!panel.animating) { releaseGpu(); setChartBeside(true); drawCallout(false); return fillPanel(false, true); }   // reduced motion: still an arrival
-  await gpuMove(start ?? centreOf(from), centreOf(fitted()), PANEL.pan, EASE_FN.inOut, () => panel.open);
+  const a = start ?? centreOf(from), b = centreOf(fitted());
+  if (Math.hypot(a.x - b.x, a.y - b.y) * b.s > 1 || Math.abs(a.s / b.s - 1) > .01) {   // already in place after a flip
+    await gpuMove(a, b, PANEL.pan, EASE_FN.inOut, () => panel.open);
+  }
   releaseGpu();
   if (!panel.open) return;
   setChartBeside(true);   // after the pan: the record is already left of the window
@@ -576,10 +580,14 @@ function flip(change) {   // one flip at a time: a second click waits for the fi
   return run;
 }
 async function flipOnce(change) {
+  // The record flips where it is: with the window open it stays on the left (the window
+  // closes, the chart area does not widen) and turns about its own centre.
+  keepBeside = panel.open;
   flipping = true; closePanel(); stopWalk();
   // Each half turn also ends after a short timeout, so a page that draws no frames (a
   // background tab) still flips instead of waiting for an animation that never runs.
   const turn = (from, to, easing) => {
+    stage.style.transformOrigin = `${viewOffset.x + layout.center.x * scale}px ${viewOffset.y + layout.center.y * scale}px`;
     const animation = stage.animate([{ transform: `perspective(1600px) rotateY(${from}deg)` }, { transform: `perspective(1600px) rotateY(${to}deg)` }], { duration: FLIP.half, easing });
     return Promise.race([done(animation), new Promise(resolve => setTimeout(resolve, FLIP.half + 400))]).then(() => animation.cancel());
   };
@@ -587,8 +595,21 @@ async function flipOnce(change) {
   if (motion) { setSpinning(1); await turn(0, 90, 'cubic-bezier(.5,0,.9,.6)'); }
   change();
   if (motion) { await turn(-90, 0, 'cubic-bezier(.1,.4,.5,1)'); setSpinning(0); }
+  stage.style.transformOrigin = '';
   flipping = false;
-  if (panelWanted()) await openPanel();
+  const beside = keepBeside;
+  keepBeside = false;
+  if (panelWanted()) return openPanel();   // the chart is already left of the window: only the outline is drawn
+  if (beside) await recentre();
+}
+// The chart area widens back to the full frame; the record glides to the middle.
+async function recentre() {
+  const old = fitted();
+  setChartBeside(false); resetView();
+  const cx = container.scrollLeft + container.clientWidth / 2, cy = container.scrollTop + container.clientHeight / 2;
+  if (reducedMotion()) return;
+  await gpuMove({ s: old.s, x: (cx - old.x) / old.s, y: (cy - old.y) / old.s }, centreOf(fitted()), PANEL.pan, EASE_FN.inOut, () => !panel.open && !walk);
+  releaseGpu();
 }
 // A small card on the chart while an artist loads, or with the reason it failed and a
 // "Try again" button (MusicBrainz answers "busy" when it gets too many requests).
