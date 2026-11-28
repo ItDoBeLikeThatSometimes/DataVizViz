@@ -341,7 +341,8 @@ async function walkTo(id) {
   const steps = navigationPath(model, state.query.trim() ? '' : state.selectedId, id);
   if (!steps.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return selectGenre(id);
   const w = walk = { target: id };
-  closePanel();
+  await closePanelAnimated();   // the window closes the way it opened, backwards
+  if (walk !== w) { if (!walk && panelWanted() && !panel.open) openPanel(); return; }
   const draw = (nextId, entry) => { radialView.entry = entry; state.selectedId = nextId; state.query = ''; render(); };
 
   // Down: pan, then zoom into the next genre until its dot matches the coming centre dot.
@@ -468,6 +469,7 @@ function closePanel() {
   panel.open = false; panel.animating = false;
   setChartBeside(keepBeside);
   $('callout').replaceChildren(); $('genre-panel').hidden = true;
+  $('genre-panel').getAnimations().forEach(a => a.cancel());   // e.g. the faded-out end of a close
   $('genre-panel').replaceChildren(); delete $('genre-panel').dataset.shown;   // also stops a playing Spotify player
   world?.querySelector('.callout-link')?.remove();
 }
@@ -587,13 +589,41 @@ async function flipOnce(change) {
   if (beside) await recentre();
 }
 // The chart area widens back to the full frame; the record glides to the middle.
-async function recentre() {
-  const old = fitted();
+// old: the camera it glides from (by default where the chart is now).
+async function recentre(old = fitted(), ms = PANEL.pan, alive = () => !panel.open && !walk) {
   setChartBeside(false); resetView();
   const cx = container.scrollLeft + container.clientWidth / 2, cy = container.scrollTop + container.clientHeight / 2;
   if (reducedMotion()) return;
-  await gpuMove({ s: old.s, x: (cx - old.x) / old.s, y: (cy - old.y) / old.s }, centreOf(fitted()), PANEL.pan, EASE_FN.inOut, () => !panel.open && !walk);
+  await gpuMove({ s: old.s, x: (cx - old.x) / old.s, y: (cy - old.y) / old.s }, centreOf(fitted()), ms, EASE_FN.inOut, alive);
   releaseGpu();
+}
+// Close the window by playing its opening backwards, a little faster: the contents fade
+// out, the outline draws back to where the line meets it, the line draws back into the
+// centre genre, and the record glides back to the middle. Resolves when it is done; a
+// second call while it runs waits for the same close.
+const CLOSE_SPEED = 0.7;
+let closing = null;
+function closePanelAnimated() {
+  if (closing) return closing;
+  if (!panel.open) return Promise.resolve();
+  if (reducedMotion() || panel.animating) { closePanel(); return Promise.resolve(); }
+  return closing = (async () => {
+    panel.animating = true;
+    const el = $('genre-panel'), ms = t => t * CLOSE_SPEED;
+    await done(el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(6px)' }], { duration: ms(350), easing: 'ease-in', fill: 'forwards' }));
+    el.replaceChildren(); delete el.dataset.shown;   // stops a playing Spotify player
+    const undraw = (path, duration, easing) => {
+      if (!path?.isConnected) return Promise.resolve();
+      const length = path.getTotalLength();
+      path.style.strokeDasharray = `${length}`;
+      return done(path.animate([{ strokeDashoffset: 0 }, { strokeDashoffset: length }], { duration, easing, fill: 'forwards' }));
+    };
+    await Promise.all([...$('callout').querySelectorAll('path')].map(path => undraw(path, ms(PANEL.outline), 'cubic-bezier(.7,0,.7,1)')));
+    await undraw(world?.querySelector('.callout-link'), ms(PANEL.line), 'cubic-bezier(.4,0,.6,1)');
+    const old = fitted();
+    closePanel();
+    await recentre(old, ms(PANEL.pan), () => !panel.open);
+  })().finally(() => { closing = null; });
 }
 // A small card on the chart while an artist loads, or with the reason it failed and a
 // "Try again" button (MusicBrainz answers "busy" when it gets too many requests).
