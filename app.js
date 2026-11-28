@@ -955,7 +955,7 @@ document.addEventListener('mouseup', event => {
 });
 const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; pointer = null; moveLens(); $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
 window.addEventListener('blur', clearHover);
-chart.addEventListener('mouseleave', clearHover);
+chart.addEventListener('mouseleave', event => { if (!event.relatedTarget?.closest?.('#lens-clip')) clearHover(); });
 chart.addEventListener('keydown', event => {
   if (!layout) return;
   if (['+', '=', '-', '0', 'Home', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(event.key)) event.preventDefault();
@@ -968,12 +968,12 @@ chart.addEventListener('keydown', event => {
 });
 
 // ---------------------------------------------------------------- magnifier
-// A round lens that follows the pointer and shows the chart under it enlarged (2–4×), for
+// A round lens that follows the pointer and shows the chart under it enlarged (1.5–3×), for
 // small screens and dense rings. It shows the live drawing (SVG <use> of the record and the
 // chart), so highlights and labels match. With the lens on, a click that misses every
 // genre picks the one nearest the pointer (within LENS.snap px), ringed in the lens first.
-const LENS = { radius: 92, snap: 14, zooms: [2, 3, 4] };
-const lens = { on: false, zoom: 3, pick: null };
+const LENS = { radius: 125, snap: 14, zooms: [1.5, 2, 3] };
+const lens = { on: false, zoom: 2, pick: null };
 let pointer = null;   // last pointer position over the chart (client coordinates)
 const lensBox = $('lens');
 const lensSvg = svgElement('svg', { viewBox: `0 0 ${2 * LENS.radius} ${2 * LENS.radius}` });

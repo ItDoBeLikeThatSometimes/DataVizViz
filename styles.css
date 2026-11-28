@@ -93,9 +93,12 @@ select { appearance:none; color:var(--paper); border:1px solid #434b3d; border-r
 .method-section { margin:45px 0 0; padding:0 0 42px; scroll-margin-top:25px; }.method-details{border-top:1px solid var(--line);font-size:11px}.method-details summary{padding:17px 0;cursor:pointer;color:var(--gold);list-style:none}.method-details summary span{float:right;font-size:16px}.method-details>div{display:grid;grid-template-columns:repeat(3,1fr);gap:30px;color:var(--muted);line-height:1.9}.method-details strong{color:var(--paper);font-weight:400}
 footer { display:flex; align-items:center; gap:22px; border-top:1px solid var(--line); padding:24px 0 30px; color:var(--muted); font-size:10px; }footer .footer-brand{font:23px Georgia,serif;color:var(--paper)}footer .text-link{margin-left:auto;font-size:10px}.footer-dot{padding:0 6px}
 .tooltip { position:fixed; z-index:20; max-width:260px; background:#222b21f5; border:1px solid #748267; border-radius:4px; padding:12px 15px; pointer-events:none; box-shadow:0 6px 30px #0006; font-size:11px; line-height:1.7; }.tooltip strong{font-family:Georgia,serif;font-size:17px;display:block;margin-bottom:4px}.tooltip span{color:#bdc8af;display:block}.empty-state,.loading-state{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#111613e8;text-align:center;padding:25px}.empty-state>span{font:64px Georgia,serif;color:var(--gold)}.empty-state h2{font:28px Georgia,serif}.empty-state p{font-size:12px;color:var(--muted);line-height:1.7}.empty-state button{background:#d9deca;color:#182019;border:0;padding:10px 18px;border-radius:3px;margin-top:12px}.loading-state{color:var(--gold);font:22px Georgia,serif}
-.graph-edge { fill:none; stroke-linecap:round; transition:opacity .16s; pointer-events:stroke; cursor:pointer; }
+.graph-edge { fill:none; stroke-linecap:round; transition:opacity .16s; cursor:pointer; }
+/* Only the chart itself takes the pointer: the magnifier and effects layers show copies of
+   it (SVG <use>, clones) that must not catch the mouse. */
+#chart .graph-edge { pointer-events:stroke; }
 .graph-node { cursor:pointer; transition:opacity .16s; }
-.graph-node .graph-label { pointer-events:all; cursor:pointer; }
+#chart .graph-node .graph-label { pointer-events:all; cursor:pointer; }
 .open-branch { cursor:pointer; }
 .connected-controls { display:flex; align-items:center; gap:18px; margin-left:auto; }
 .dataset-status { color:var(--muted); font-size:12px; line-height:1.7; margin:0 0 20px; }
@@ -273,7 +276,8 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .lens-zoom button { height:26px; min-width:32px; background:transparent; border:0; color:#a1ac9e; font-size:11px; cursor:pointer; }
 .lens-zoom button:hover { color:var(--paper); }
 .lens-zoom button[aria-pressed="true"] { background:#2d392b; color:var(--gold); }
-.lens-clip { position:absolute; overflow:hidden; pointer-events:none; z-index:5; }
+.lens-clip, .lens-clip * { pointer-events:none; }
+.lens-clip { position:absolute; overflow:hidden; z-index:5; }
 .lens { position:absolute; left:0; top:0; border-radius:50%; overflow:hidden; background:#111613; border:2px solid var(--gold); box-shadow:0 8px 28px #000b, inset 0 0 0 1px #0008; will-change:transform; }
 .lens[hidden] { display:none; }
 .lens > svg { display:block; width:100%; height:100%; }
