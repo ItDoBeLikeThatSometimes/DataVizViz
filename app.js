@@ -1131,10 +1131,12 @@ function startHistory() {
 // ---------------------------------------------------------------- colour modes
 // Original (lively, not colour-blind safe), colour-blind safe (eight validated family
 // colours + grey) and relation (same family as the centre vs another). See genres.js.
+const showColorMode = () => { $('color-mode-value').textContent = $('color-mode').selectedOptions[0]?.textContent ?? ''; };
 function setColorMode(mode) {
   stopWalk();
   model.setColorMode(mode);
   try { localStorage.setItem('branch.colors', model.colorMode); } catch {}
+  showColorMode();
   for (const button of $('family-filters').children) button.style.setProperty('--family-color', model.familyById.get(button.dataset.family).color);
   render();
 }
@@ -1250,7 +1252,7 @@ async function start() {
   try {
     model = await loadGenreModel();
     try { const saved = localStorage.getItem('branch.colors'); if (COLOR_MODES.includes(saved)) model.setColorMode(saved); } catch {}
-    $('color-mode').value = model.colorMode;
+    $('color-mode').value = model.colorMode; showColorMode();
     state = defaults();
     const drawn = model.genres.filter(g => g.connected).length;
     $('total-stat').textContent = model.genres.length.toLocaleString();
