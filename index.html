@@ -51,7 +51,11 @@
         <div class="plot-frame">
           <div class="corner corner-tl" aria-hidden="true"></div><div class="corner corner-tr" aria-hidden="true"></div><div class="corner corner-bl" aria-hidden="true"></div><div class="corner corner-br" aria-hidden="true"></div>
           <div id="chart-container" class="chart-container">
-            <svg id="chart" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Music genre graph. Use the genre list below for keyboard navigation." tabindex="0"></svg>
+            <div id="chart-stage" class="chart-stage">
+              <div id="chart-record" class="chart-record" aria-hidden="true"></div>
+              <svg id="chart" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Music genre graph. Use the genre list below for keyboard navigation." tabindex="0"></svg>
+              <svg id="chart-fx" class="chart-fx" aria-hidden="true"><g></g></svg>
+            </div>
             <div id="empty-state" class="empty-state" hidden><span>∿</span><h2>No matching branches</h2><p id="empty-hint">Try another genre name or turn on a main genre.</p><button id="clear-search">Clear search</button></div>
             <div id="loading-state" class="loading-state" role="status">Tracing the branches…</div>
           </div>

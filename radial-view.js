@@ -46,7 +46,7 @@ export function drawVinyl(defs, layout, model) {
   const family = layout.focus ? model.familyById.get(layout.focus.family)?.name ?? '' : 'All genres';
   const print = svgElement('text', { class: 'vinyl-print', fill: color, 'fill-opacity': 0.8, 'font-size': size, 'font-weight': 700, 'letter-spacing': size * 0.12 });
   print.append(svgElement('textPath', { href: '#vinyl-print-path', startOffset: '0' }, side.print ?? `BRANCH ✦ 33⅓ RPM ✦ ${family.toUpperCase()} ✦ MUSICBRAINZ ✦ SIDE A`));
-  const spin = svgElement('g', { class: 'vinyl-spin', transform: `rotate(${spinner.angle} ${cx} ${cy})`, 'data-cx': cx, 'data-cy': cy });
+  const spin = svgElement('g', { class: 'vinyl-spin', transform: `rotate(${spinner.angle} ${cx} ${cy})`, 'data-cx': cx, 'data-cy': cy, 'data-r': labelR });
   spin.append(print);
   // Two short bright arcs on the rim, opposite each other: easy to follow while turning.
   const arc = from => { const a = from * Math.PI / 180, b = a + 0.7, r = labelR * 0.985;
@@ -66,10 +66,16 @@ function spinFrame(now) {
   spinner.last = now;
   spinner.speed += (spinner.target - spinner.speed) * (1 - Math.exp(-dt / SPIN_EASE));
   spinner.angle = (spinner.angle + spinner.speed * dt) % 360;
-  for (const el of document.querySelectorAll('.vinyl-spin')) el.setAttribute('transform', `rotate(${spinner.angle} ${el.dataset.cx} ${el.dataset.cy})`);
+  // The app lifts the label onto its own GPU layer (.vinyl-spin-layer), so turning it is a
+  // compositor transform and the chart is not redrawn; a label left in a drawing turns too.
+  for (const el of document.querySelectorAll('.vinyl-spin-layer')) el.style.transform = spinTransform();
+  for (const el of document.querySelectorAll('#chart .vinyl-spin')) el.setAttribute('transform', `rotate(${spinner.angle} ${el.dataset.cx} ${el.dataset.cy})`);
   if (spinner.target || Math.abs(spinner.speed) > 0.5) spinner.frame = requestAnimationFrame(spinFrame);
   else { spinner.speed = 0; spinner.frame = 0; spinner.last = 0; }
 }
+/** The label's current turn, as a CSS transform (and its angle in degrees). */
+export const spinTransform = () => `rotate(${spinner.angle}deg)`;
+export const spinAngle = () => spinner.angle;
 /** direction: 1 clockwise, -1 counter-clockwise, 0 (or false) stop. */
 export function setSpinning(direction) {
   spinner.target = RPM_33 * Number(direction || 0);

@@ -66,7 +66,16 @@ select { appearance:none; color:var(--paper); border:1px solid #434b3d; border-r
 .plot-frame { border:1px solid #666248; position:relative; background:#111613; background-image:radial-gradient(ellipse at 50% 50%,#26302630,transparent 70%); }
 .corner { position:absolute; width:10px; height:10px; border:1px solid #b2a27b; pointer-events:none; z-index:3; }.corner-tl{left:5px;top:5px;border-width:1px 0 0 1px}.corner-tr{right:5px;top:5px;border-width:1px 1px 0 0}.corner-bl{left:5px;bottom:5px;border-width:0 0 1px 1px}.corner-br{right:5px;bottom:5px;border-width:0 1px 1px 0}
 .chart-container { height:clamp(640px,76vh,950px); position:relative; overflow:auto; scrollbar-color:#637759 #172016; scrollbar-width:thin; }
-#chart { width:100%; height:100%; display:block; cursor:grab; }
+#chart { width:100%; height:100%; display:block; cursor:grab; position:relative; }
+/* Three layers moved by one camera: the record, the chart, and effects (what fades or grows
+   during a camera move, so the chart itself stays a still image the GPU only moves). */
+.chart-stage { position:relative; width:100%; height:100%; transform-origin:0 0; }
+.chart-record, .chart-fx { position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; }
+.chart-fx { overflow:hidden; }
+.chart-record > svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.vinyl-spin-layer { position:absolute; will-change:transform; transform-origin:50% 50%; }
+.vinyl-spin-layer > svg { display:block; width:100%; height:100%; overflow:visible; }
+.fps-meter { position:fixed; right:10px; bottom:10px; z-index:50; background:#050605e6; color:#e5e4d4; border:1px solid #666248; font:11px/1.45 ui-monospace,Consolas,monospace; padding:6px 9px; pointer-events:none; white-space:pre; }
 #chart.dragging { cursor:grabbing; }
 .chart-bottom { display:flex; justify-content:space-between; gap:15px; align-items:center; border-top:1px solid #343e31; padding:13px 22px; background:#141b15; }
 .chart-key { display:flex; align-items:center; gap:20px; color:var(--muted); font-size:9px; }
@@ -202,16 +211,16 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .gp-links { margin:22px 0 0; font-size:11px; color:var(--muted); }
 .chart-container.camera-moving { overflow:hidden; }   /* the scaled chart must not add scrollbars */
 .chart-container.camera-moving svg { outline:none; }   /* a scaled focus outline would cross the chart */
-.radial-still .radial-edge, .radial-still .vinyl { animation:none; }   /* drawn at once for the GPU zoom-out */
+.radial-still .radial-edge { animation:none; }   /* drawn at once for the GPU zoom-out */
 .radial-center-label { font-weight:700; }
 .radial-more { fill:#8f9a86; font-weight:400; }
 .radial-ring { fill:none; stroke:#4b5745; stroke-width:1; }
 .radial-track { fill:none; stroke:#050605; }   /* smooth band in the grooves, like the gap between tracks */
 .radial-edge { animation: radial-fade .5s .25s both; transition: opacity .2s; }
 .radial-hint { color:#8f9a86; }
-.vinyl { pointer-events:none; animation: radial-fade .6s both; }
+.vinyl { pointer-events:none; }
 @keyframes radial-fade { from { opacity:0; } }
-@media (prefers-reduced-motion: reduce) { .radial-node, .radial-edge, .vinyl { transition:none; animation:none; } }
+@media (prefers-reduced-motion: reduce) { .radial-node, .radial-edge { transition:none; animation:none; } }
 .line-key { display:inline-block; width:22px; border-top:2px solid #c9cdb9; vertical-align:middle; margin-right:6px; }
 .line-dashed { border-top-style:dashed; }
 .line-dotted { border-top-style:dotted; }

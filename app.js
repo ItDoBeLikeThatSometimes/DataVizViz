@@ -2,7 +2,8 @@ import { loadGenreModel, LINK_LABEL, DATA_FILES, NO_PARENT_FAMILY, normalizeText
 import { selectGraph, selectUnconnected, searchGenres } from './graph.js';
 import { sugiyamaView, svgElement } from './sugiyama-view.js';
 import { bundlingView } from './bundling-view.js';
-import { radialView, setSpinning } from './radial-view.js';
+import { radialView, setSpinning, spinTransform, spinAngle } from './radial-view.js';
+import { startFpsMeter } from './fps-meter.js';
 import { loadGenreInfo, loadGenreTracks, panelContent, renderGenrePanel, renderArtistPanel } from './genre-panel.js';
 import { artistView } from './artist-side.js';
 import { searchArtists, loadArtist, loadArtistSummary, BusyError } from './artist.js';
@@ -10,7 +11,7 @@ import { navigationPath, isUpstream, layoutRadial, CENTER_DOT } from './radial.j
 
 const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const chart = $('chart'), container = $('chart-container');
+const chart = $('chart'), container = $('chart-container'), stage = $('chart-stage'), recordBox = $('chart-record'), fxWorld = $('chart-fx').querySelector('g');
 
 const VIEWS = { radial: radialView, sugiyama: sugiyamaView, bundling: bundlingView };
 let view = radialView;
@@ -261,18 +262,10 @@ const camera = (s, x, y) => {
   const cx = container.scrollLeft + container.clientWidth / 2, cy = container.scrollTop + container.clientHeight / 2;
   return { s, x: cx - x * s, y: cy - y * s };
 };
-const css = cam => `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
 const fitted = () => ({ s: scale, x: viewOffset.x, y: viewOffset.y });
 const done = animation => animation.finished.catch(() => {});
-// Animate the world group between two cameras (Web Animations, so a late first frame
-// delays the move instead of cutting it short). The result holds the end camera until
-// cancelled; cancelling hands control back to the transform attribute.
-function moveCamera(from, to, ms, easing) {
-  world.style.transformOrigin = '0 0';
-  return world.animate([{ transform: css(from) }, { transform: css(to) }], { duration: ms, easing, fill: 'forwards' });
-}
-// Zoom out on the GPU. The world keeps its fitted transform attribute; instead the whole
-// <svg> element is moved with a CSS transform on its own compositor layer (will-change),
+// Camera moves on the GPU. The world keeps its fitted transform attribute; instead the
+// chart stage (record, chart and effects layers) is moved with a CSS transform on its own compositor layer (will-change),
 // set every frame from requestAnimationFrame. The browser draws the chart once at 1× and
 // only scales that image while the camera moves, so nothing is re-rendered per frame
 // (the image is slightly soft while enlarged and sharp again when it lands at 1×).
@@ -283,7 +276,7 @@ function moveCamera(from, to, ms, easing) {
 // every frame. It is shown at its start position for two frames before moving, so the
 // browser has finished drawing it.
 const GPU_MAX_ZOOM = 3.5;
-function prepareGpuLayer() { chart.style.transformOrigin = '0 0'; chart.style.willChange = 'transform'; container.classList.add('camera-moving'); }
+function prepareGpuLayer() { stage.style.transformOrigin = '0 0'; stage.style.willChange = 'transform'; container.classList.add('camera-moving'); }
 // A GPU camera move. Cameras are { s, x, y }: the scale and the world point at the centre
 // of the visible chart. The world keeps its fitted transform attribute; the <svg> element
 // is moved with a CSS transform on its own layer, so the chart is not redrawn per frame.
@@ -297,7 +290,7 @@ function gpuMove(from, to, ms, ease, alive) {
   const place = e => {
     const cam = camera(from.s * Math.pow(to.s / from.s, e), from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e);
     const r = cam.s / end.s;   // relative to the fitted world transform
-    chart.style.transform = `translate(${cam.x - r * end.x}px, ${cam.y - r * end.y}px) scale(${r})`;
+    stage.style.transform = `translate(${cam.x - r * end.x}px, ${cam.y - r * end.y}px) scale(${r})`;
   };
   place(0);   // before the next paint
   return new Promise(resolve => {
@@ -314,7 +307,11 @@ function gpuMove(from, to, ms, ease, alive) {
     requestAnimationFrame(() => requestAnimationFrame(now => { start = now; frame(now); }));   // drawn before moving
   });
 }
-function releaseGpu() { chart.style.transform = ''; chart.style.willChange = ''; container.classList.remove('camera-moving'); }
+function releaseGpu() {
+  stage.style.transform = ''; stage.style.willChange = ''; stage.style.transformOrigin = ''; container.classList.remove('camera-moving');
+  for (const a of chartFades) a.cancel();
+  chartFades = []; fxClear();
+}
 const EASE_FN = {
   out: t => 1 - Math.pow(1 - t, 3),
   in: t => t * t * t,
@@ -328,6 +325,24 @@ async function gpuZoomOut(fromScale, fromX, fromY, ms, alive) {
 }
 const dotRadius = id => Number(world.querySelector(`.radial-node[data-id="${CSS.escape(id)}"] .node-dot`)?.getAttribute('r') || 0);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// While the camera pans to the next genre, everything else fades: first all but the genre,
+// its link to the centre and the centre itself dim, then all but the genre go, its label
+// too. The genre, the centre and their link are copied to the effects layer and the chart
+// fades as one image underneath, so no frame of the pan redraws the chart.
+function panFades(nextId, here, alive) {
+  view.highlight(world, layout, nextId);
+  const node = id => world.querySelector(`.radial-node[data-id="${CSS.escape(id)}"]`);
+  const links = [...world.querySelectorAll('.radial-edge')].filter(el => [el.dataset.source, el.dataset.target].includes(nextId) && [el.dataset.source, el.dataset.target].includes(here));
+  // Copies keep the draw order: links first, then the centre, then the genre on top.
+  const rest = lift([...links, here && node(here)]), [target] = lift([node(nextId)]);
+  fadeChart([{ opacity: 1 }, { opacity: .3, offset: .5 }, { opacity: 0 }], WALK.pan);
+  setTimeout(() => {
+    if (!alive()) return;
+    const out = { duration: WALK.pan * .45, fill: 'forwards' };
+    for (const el of rest) el.animate([{ opacity: 1 }, { opacity: 0 }], out);
+    target?.querySelector('.graph-label')?.animate([{ opacity: 1 }, { opacity: 0 }], out);
+  }, WALK.pan * .5);
+}
 // Fade every node and link that `keep` rejects.
 // Reads every start value before starting any animation: reading a computed style right
 // after starting an animation forces a full style recalculation, once per element.
@@ -355,14 +370,7 @@ async function walkTo(id) {
     // Pan (GPU) while the rest fades: first dim everything but the genre, its link and the
     // centre, then let all but the genre go. The fades finish during the pan, so the zoom
     // that follows scales an image that no longer changes.
-    view.highlight(world, layout, nextId);
-    const link = el => [el.dataset.source, el.dataset.target].includes(nextId);
-    fadeMarks(el => el.dataset.id === nextId || el.dataset.id === here || link(el), .3, WALK.pan * .5);
-    setTimeout(() => {
-      if (!alive()) return;
-      fadeMarks(el => el.dataset.id === nextId, 0, WALK.pan * .45);
-      world.querySelector(`.radial-node[data-id="${CSS.escape(nextId)}"] .graph-label`)?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.pan * .45, fill: 'forwards' });
-    }, WALK.pan * .5);
+    panFades(nextId, here, alive);
     const target = { s: scale, x: node.x, y: node.y };
     await gpuMove(centreOf(fitted()), target, WALK.pan, EASE_FN.inOut, alive);
     if (!alive()) return releaseGpu();
@@ -372,8 +380,8 @@ async function walkTo(id) {
     draw(nextId, { keep: nextId, mode: 'expand' });   // the new level, at the same camera…
     releaseGpu();                                      // …so dropping the zoomed image does not jump
     // The new centre sits mid-screen at fit already; only a clamped fit needs a nudge.
-    const settle = moveCamera(camera(scale, layout.center.x, layout.center.y), fitted(), 400, EASE.out);
-    await done(settle); settle.cancel();
+    const at = { s: scale, x: layout.center.x, y: layout.center.y }, end = centreOf(fitted());
+    if (Math.hypot(at.x - end.x, at.y - end.y) * scale > 1) { await gpuMove(at, end, 400, EASE_FN.out, alive); releaseGpu(); }
   };
 
   // Up: fold the neighbours into the centre, then zoom out of it inside the level above.
@@ -383,14 +391,7 @@ async function walkTo(id) {
   const goUpTo = async (nextId, here, node) => {
     const alive = () => walk === w;
     prepareGpuLayer();
-    view.highlight(world, layout, nextId);
-    const link = el => [el.dataset.source, el.dataset.target].includes(nextId);
-    fadeMarks(el => el.dataset.id === nextId || el.dataset.id === here || link(el), .3, WALK.pan * .5);
-    setTimeout(() => {
-      if (!alive()) return;
-      fadeMarks(el => el.dataset.id === nextId, 0, WALK.pan * .45);
-      world.querySelector(`.radial-node[data-id="${CSS.escape(nextId)}"] .graph-label`)?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: WALK.pan * .45, fill: 'forwards' });
-    }, WALK.pan * .5);
+    panFades(nextId, here, alive);
     const before = dotRadius(nextId) * scale;   // its size on screen
     await gpuMove(centreOf(fitted()), { s: scale, x: node.x, y: node.y }, WALK.pan, EASE_FN.inOut, alive);
     if (!alive()) return releaseGpu();
@@ -399,10 +400,14 @@ async function walkTo(id) {
     const c = layout.center, end = fitted(), radius = dotRadius(nextId);
     const start = Math.min(end.s * GPU_MAX_ZOOM, Math.max(end.s * 1.6, before / radius));
     const grow = before / (radius * start);   // < 1: the dot starts at its old size
-    const dot = world.querySelector('.radial-center .node-dot');
-    if (dot && grow < 0.98) {
+    const centre = world.querySelector('.radial-center');
+    if (centre && grow < 0.98) {   // the dot grows on the effects layer; the chart stays still
+      const [copy] = lift([centre]), dot = copy.querySelector('.node-dot');
+      for (const el of [...copy.children]) if (el !== dot) el.remove();
+      centre.style.visibility = ''; centre.querySelector('.node-dot').style.visibility = 'hidden';
+      fxHidden.push(centre.querySelector('.node-dot'));
       dot.style.transformBox = 'fill-box'; dot.style.transformOrigin = 'center';
-      dot.animate([{ transform: `scale(${grow})` }, { transform: 'scale(1)' }], { duration: WALK.zoomOut, easing: 'cubic-bezier(.15,.65,.35,1)' });
+      dot.animate([{ transform: `scale(${grow})` }, { transform: 'scale(1)' }], { duration: WALK.zoomOut, easing: 'cubic-bezier(.15,.65,.35,1)', fill: 'forwards' });
     }
     await gpuZoomOut(start, c.x, c.y, WALK.zoomOut, alive);
   };
@@ -482,8 +487,8 @@ async function openPanel() {
   panel.animating = !reducedMotion();   // set first: resetView would draw the finished outline
   panel.open = true; resetView();      // fits into the left area and sets the end camera
   if (!panel.animating) { setChartBeside(true); drawCallout(false); return fillPanel(false, true); }   // reduced motion: still an arrival
-  const pan = moveCamera(from, fitted(), PANEL.pan, 'cubic-bezier(.7,0,.3,1)');
-  await done(pan); pan.cancel();
+  await gpuMove(centreOf(from), centreOf(fitted()), PANEL.pan, EASE_FN.inOut, () => panel.open);
+  releaseGpu();
   if (!panel.open) return;
   setChartBeside(true);   // after the pan: the record is already left of the window
   await drawCallout(true);
@@ -563,7 +568,7 @@ async function flipOnce(change) {
   // Each half turn also ends after a short timeout, so a page that draws no frames (a
   // background tab) still flips instead of waiting for an animation that never runs.
   const turn = (from, to, easing) => {
-    const animation = chart.animate([{ transform: `perspective(1600px) rotateY(${from}deg)` }, { transform: `perspective(1600px) rotateY(${to}deg)` }], { duration: FLIP.half, easing });
+    const animation = stage.animate([{ transform: `perspective(1600px) rotateY(${from}deg)` }, { transform: `perspective(1600px) rotateY(${to}deg)` }], { duration: FLIP.half, easing });
     return Promise.race([done(animation), new Promise(resolve => setTimeout(resolve, FLIP.half + 400))]).then(() => animation.cancel());
   };
   const motion = !reducedMotion();
@@ -664,7 +669,71 @@ function drawChart() {
   const defs = svgElement('defs');
   world = svgElement('g', { id: 'graph-world' });
   chart.append(defs, world);
+  const still = radialView.entry?.mode === 'still';
+  fxClear();
   view.draw({ defs, world, layout, graph, model, state });
+  liftRecord(defs, still);
+}
+
+// ---------------------------------------------------------------- layers
+// The record is drawn by the view but moved out of the chart into its own layer under it
+// (#chart-record), and its printed label into a small layer of its own that turns with a
+// CSS transform. The browser then draws the costly grooves once, and turning the label
+// only moves an image on the GPU instead of redrawing the whole chart every frame.
+let recordWorld = null, spinBox = null, spinAt = null;
+function liftRecord(defs, still) {
+  recordBox.getAnimations().forEach(a => a.cancel());
+  recordBox.replaceChildren(); recordWorld = spinBox = spinAt = null;
+  const vinyl = world.querySelector('.vinyl');
+  if (!vinyl) return;
+  const svg = svgElement('svg', {}), ownDefs = svgElement('defs');
+  for (const id of ['vinyl-grooves', 'vinyl-sheen']) { const d = defs.querySelector(`#${id}`); if (d) ownDefs.append(d); }
+  recordWorld = svgElement('g');
+  svg.append(ownDefs, recordWorld);
+  const spin = vinyl.querySelector('.vinyl-spin');
+  spin?.remove();
+  recordWorld.append(vinyl);
+  recordBox.append(svg);
+  if (spin) {
+    const { cx, cy, r } = spin.dataset, R = Number(r) * 1.08;   // a little room for the rim arcs' stroke
+    spinAt = { x: Number(cx) - R, y: Number(cy) - R, size: 2 * R };
+    spin.removeAttribute('transform');
+    const box = svgElement('svg', { viewBox: `${spinAt.x} ${spinAt.y} ${spinAt.size} ${spinAt.size}` }), spinDefs = svgElement('defs');
+    const path = defs.querySelector('#vinyl-print-path'); if (path) spinDefs.append(path);
+    box.append(spinDefs, spin);
+    spinBox = document.createElement('div');
+    spinBox.className = 'vinyl-spin-layer';
+    spinBox.style.transform = spinTransform();
+    spinBox.append(box);
+    recordBox.append(spinBox);
+  }
+  if (!still && !reducedMotion()) recordBox.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600 });   // opacity of a layer: no redraw
+}
+function placeLayers(transform) {
+  recordWorld?.setAttribute('transform', transform);
+  fxWorld.setAttribute('transform', transform);
+  if (spinBox && spinAt) Object.assign(spinBox.style, { left: `${viewOffset.x + spinAt.x * scale}px`, top: `${viewOffset.y + spinAt.y * scale}px`, width: `${spinAt.size * scale}px`, height: `${spinAt.size * scale}px` });
+}
+// Effects layer (#chart-fx, above the chart): copies of the few marks that fade or grow
+// during a camera move, so the chart under them stays still and is not redrawn per frame.
+// lift() copies elements there and hides the originals; fxClear() brings them back.
+let fxHidden = [], chartFades = [];
+function lift(elements) {
+  return elements.filter(Boolean).map(el => {
+    const copy = fxWorld.appendChild(el.cloneNode(true));
+    el.style.visibility = 'hidden'; fxHidden.push(el);
+    return copy;
+  });
+}
+function fxClear() {
+  for (const el of fxHidden) el.style.visibility = '';
+  fxHidden = []; fxWorld.replaceChildren();
+}
+// Fade the whole chart (one composited layer, no redraw); undone by releaseGpu.
+function fadeChart(keyframes, ms) {
+  const a = chart.animate(keyframes, { duration: ms, fill: 'forwards' });
+  chartFades.push(a);
+  return a;
 }
 
 // ---------------------------------------------------------------- view transform
@@ -675,9 +744,11 @@ function applyTransform() {
   const box = bounds();
   const area = chartArea();
   viewOffset = { x: area.x + Math.max(16, (area.width - box.width * scale) / 2) - box.x * scale, y: Math.max(16, (container.clientHeight - box.height * scale) / 2) - box.y * scale };
-  world.setAttribute('transform', `translate(${viewOffset.x},${viewOffset.y}) scale(${scale})`);
-  chart.style.width = `${Math.max(container.clientWidth - 2, box.width * scale + 32)}px`;
-  chart.style.height = `${Math.max(container.clientHeight - 2, box.height * scale + 32)}px`;
+  const transform = `translate(${viewOffset.x},${viewOffset.y}) scale(${scale})`;
+  world.setAttribute('transform', transform);
+  placeLayers(transform);
+  stage.style.width = `${Math.max(container.clientWidth - 2, box.width * scale + 32)}px`;
+  stage.style.height = `${Math.max(container.clientHeight - 2, box.height * scale + 32)}px`;
   $('zoom-value').textContent = `${Math.round(scale * 100)}%`;
   view.highlight(world, layout, hoveredId || state.selectedId);
   if (panel.open && !panel.animating) drawCallout(false);
@@ -891,6 +962,14 @@ function exportSvg() {
   const properties = ['fill', 'stroke', 'stroke-width', 'stroke-opacity', 'fill-opacity', 'opacity', 'font-family', 'font-size', 'font-weight', 'letter-spacing', 'paint-order', 'stroke-linejoin', 'stroke-linecap', 'stroke-dasharray', 'display'];
   originals.forEach((element, i) => { const computed = getComputedStyle(element); for (const p of properties) copies[i].style.setProperty(p, computed.getPropertyValue(p)); copies[i].style.transition = 'none'; });
   clone.querySelector('#graph-world').setAttribute('transform', 'translate(16,16)');
+  // The record lives in its own layers on screen; put it back under the drawing.
+  const vinyl = recordWorld?.querySelector('.vinyl')?.cloneNode(true);
+  if (vinyl) {
+    const spin = spinBox?.querySelector('.vinyl-spin')?.cloneNode(true);
+    if (spin) { spin.setAttribute('transform', `rotate(${spinAngle()} ${spin.dataset.cx} ${spin.dataset.cy})`); vinyl.append(spin); }
+    for (const d of [...recordBox.querySelectorAll('defs > *')]) clone.querySelector('defs').append(d.cloneNode(true));
+    clone.querySelector('#graph-world').prepend(vinyl);
+  }
   clone.insertBefore(svgElement('rect', { width: '100%', height: '100%', fill: '#111613' }), clone.firstChild);
   const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob), link = document.createElement('a');
@@ -911,6 +990,7 @@ async function start() {
     $('download-genres').href = DATA_FILES.genres; $('download-relations').href = DATA_FILES.relations;
     initializeControls();
     render();
+    if (new URLSearchParams(location.search).has('fps')) startFpsMeter(() => !!walk || flipping || panel.animating);
     // Genre window contents load in the background; the window fills once they arrive.
     loadGenreInfo().then(info => { genreInfo = info; if (panel.open && !panel.animating) fillPanel(false); });
     loadGenreTracks().then(tracks => { genreTracks = tracks; if (panel.open && !panel.animating) fillPanel(false); });
