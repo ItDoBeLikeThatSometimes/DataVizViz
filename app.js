@@ -547,9 +547,10 @@ async function openPanel(start = null) {
 function fillPanel(animated, arrival = animated) {
   const el = $('genre-panel'), id = state.selectedId;
   if (!panel.open) return;
-  const key = state.artist ? `artist:${state.artist.id}:${artistSummary ? 1 : 0}` : `genre:${id}:${genreInfo ? 1 : 0}${genreTracks ? 1 : 0}`;
+  const key = state.artist ? `artist:${state.artist.id}:${artistSummary ? 1 : 0}:${model.colorMode}` : `genre:${id}:${genreInfo ? 1 : 0}${genreTracks ? 1 : 0}`;
   if (!arrival && el.dataset.shown === key) return;
-  if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo, autoplay: arrival });
+  if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo, autoplay: arrival,
+    colorOf: g => (layout?.mode === 'artist' && layout.byId.get(g.id)?.color) || model.colorOf(g) });   // match the slices
   else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id, genreTracks), { onTravel: travelTo, onArtist: showArtist, autoplay: arrival });
   else return;
   el.dataset.shown = key;

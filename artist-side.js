@@ -14,6 +14,40 @@ const CHAR_WIDTH = 0.52;
 const deg = rad => rad * 180 / Math.PI;
 const LABEL = '#d9d4c4';
 
+// Slice colours for the colour-blind safe mode. Slices only touch their neighbours (and the
+// last touches the first), so each pair of touching slices gets two colours that pass the
+// dataviz skill's checks: CVD ΔE ≥ 8 for protan and deutan vision and ≥ 15 for normal
+// vision, on the record (#050605). The palette is the skill's eight dark-surface steps;
+// PASS[i][j] is 1 where colours i and j passed (checked with its validate_palette script).
+// Colours repeat only with more than eight families, and never on touching slices. Every
+// slice is also labelled with its family's name.
+export const SAFE_SLICE_COLORS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#0ca30c', '#9085e9', '#e66767'];
+const PASS = ['01111101', '10100010', '11010010', '10101010', '10010110', '10001010', '01111101', '10000010'].map(row => [...row].map(Number));
+/** Colour indexes for n slices in a ring: every touching pair (and last–first) passes. */
+export function safeSliceColors(n) {
+  if (n <= 1) return [0].slice(0, n);
+  // Depth-first search round the ring; first with every colour different (possible up to
+  // eight), then, for more slices, letting colours repeat on slices that do not touch.
+  const attempt = repeat => {
+    const seq = [0], used = new Set([0]);
+    const fits = (c, i) => PASS[seq[i - 1]][c] && (i < n - 1 || PASS[c][seq[0]]) && (repeat || !used.has(c));
+    const search = i => {
+      if (i === n) return true;
+      const order = [...SAFE_SLICE_COLORS.keys()].sort((a, b) => used.has(a) - used.has(b) || a - b);   // unused colours first
+      for (const c of order) {
+        if (!fits(c, i)) continue;
+        const fresh = !used.has(c);
+        seq.push(c); used.add(c);
+        if (search(i + 1)) return true;
+        seq.pop(); if (fresh) used.delete(c);
+      }
+      return false;
+    };
+    return search(1) ? seq : null;
+  };
+  return (n <= SAFE_SLICE_COLORS.length && attempt(false)) || attempt(true);
+}
+
 /**
  * Fingerprint layout. artist.genres: [{ id, name, count }] from MusicBrainz; genres not in
  * the model (newer than the snapshot) are left out.
@@ -33,6 +67,8 @@ export function layoutArtist(model, artist) {
   }
   const families = [...byFamily.values()].sort((a, b) => (a.id === NO_PARENT_FAMILY) - (b.id === NO_PARENT_FAMILY) || b.votes - a.votes || a.name.localeCompare(b.name));
   const totalVotes = families.reduce((n, f) => n + f.votes, 0) || 1;
+  // Colour-blind safe mode: slice colours from the checked palette, in slice order.
+  if (model.colorMode === 'relation') safeSliceColors(families.length).forEach((c, i) => { families[i].color = SAFE_SLICE_COLORS[c]; });
   let angle = -Math.PI / 2;
   const nodes = [], slices = [];
   for (const f of families) {

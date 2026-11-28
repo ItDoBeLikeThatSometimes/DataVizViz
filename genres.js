@@ -12,8 +12,9 @@ export const LINK_LABEL = { subgenre: 'Subgenre of', fusion: 'Fusion of (compone
 //             viewers; colour is a secondary cue there, labels carry identity.
 //   relation  colour-blind safe: the drill-down colours only "same family as the centre
 //             genre" (filled, its colour) against "another family" (hollow, grey), told
-//             apart by fill and lightness rather than hue. Elsewhere (filters, side B) the
-//             original colours are used.
+//             apart by fill and lightness rather than hue. Side B gets slice colours
+//             that are checked pair by pair (artist-side.js); the filter buttons keep the
+//             original colours.
 // (A palette of the eight largest families + grey, checked with the dataviz skill's
 // validator, was tried and dropped: it left most of the chart grey anyway.)
 export const COLOR_MODES = ['original', 'relation'];
