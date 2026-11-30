@@ -1,0 +1,333 @@
+{
+ "note": "Made-up test artists for ?demo mode. Genre IDs are real MusicBrainz genres; the votes are invented.",
+ "artists": [
+  {
+   "id": "demo-two-families",
+   "name": "Demo · Two families",
+   "disambiguation": "test artist: one genre in each of two families",
+   "genres": [
+    {
+     "id": "6ed4e4d1-9a97-4e2c-b8df-083754f154f4",
+     "name": "classical",
+     "count": 3
+    },
+    {
+     "id": "89255676-1f14-4dd8-bbad-fca839d6aff4",
+     "name": "electronic",
+     "count": 4
+    }
+   ]
+  },
+  {
+   "id": "demo-heartland",
+   "name": "Demo · Heartland rocker",
+   "disambiguation": "test artist: nine genres in five families",
+   "genres": [
+    {
+     "id": "0e3fc579-2d24-4f20-9dae-736e1ec78798",
+     "name": "rock",
+     "count": 19
+    },
+    {
+     "id": "52856ec0-9f9b-45f4-ab09-1bb8cc0a98e4",
+     "name": "heartland rock",
+     "count": 14
+    },
+    {
+     "id": "2c765e49-a12e-45eb-b628-f8b9cc0a0250",
+     "name": "americana",
+     "count": 9
+    },
+    {
+     "id": "455f264b-db00-4716-991d-fbd32dc24523",
+     "name": "singer-songwriter",
+     "count": 8
+    },
+    {
+     "id": "797e2e85-5ffd-495c-a757-8b4079052f0e",
+     "name": "pop rock",
+     "count": 5
+    },
+    {
+     "id": "a91eed3a-fdd0-494e-ade0-95ea4117f6eb",
+     "name": "folk",
+     "count": 4
+    },
+    {
+     "id": "c11e4253-a888-4a2a-adde-c274b748d0b3",
+     "name": "contemporary folk",
+     "count": 3
+    },
+    {
+     "id": "aca1caab-09d1-44b5-ae84-590ff1d218fc",
+     "name": "aor",
+     "count": 3
+    },
+    {
+     "id": "e4581b76-a842-440b-9b0f-1aa7a00a5c57",
+     "name": "rock and roll",
+     "count": 3
+    }
+   ]
+  },
+  {
+   "id": "demo-lopsided",
+   "name": "Demo · Lopsided",
+   "disambiguation": "test artist: one dominant family and thin slices of weak genres",
+   "genres": [
+    {
+     "id": "41fe3260-fcc1-450b-bd5a-803886c56912",
+     "name": "techno",
+     "count": 60
+    },
+    {
+     "id": "c1313278-b276-4a79-9fc1-770dd62a8b83",
+     "name": "minimal techno",
+     "count": 45
+    },
+    {
+     "id": "a715278f-1580-409f-8078-4ffbc800e08b",
+     "name": "jazz",
+     "count": 3
+    },
+    {
+     "id": "2377ff19-83e7-4873-b425-dce6d1ad4ef4",
+     "name": "jazz fusion",
+     "count": 2
+    },
+    {
+     "id": "3c31635b-a5a7-44eb-ab9d-4bbde11da2d4",
+     "name": "free jazz",
+     "count": 2
+    },
+    {
+     "id": "ac30756b-55a7-4dc3-8908-8f94c93318d0",
+     "name": "bebop",
+     "count": 2
+    },
+    {
+     "id": "5fc86669-d9ba-4716-8090-eff39081090e",
+     "name": "cool jazz",
+     "count": 2
+    },
+    {
+     "id": "a91eed3a-fdd0-494e-ade0-95ea4117f6eb",
+     "name": "folk",
+     "count": 2
+    },
+    {
+     "id": "c11e4253-a888-4a2a-adde-c274b748d0b3",
+     "name": "contemporary folk",
+     "count": 2
+    },
+    {
+     "id": "36917620-240a-4fed-abcb-7be611ac3834",
+     "name": "indie folk",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "demo-crowded",
+   "name": "Demo · Crowded",
+   "disambiguation": "test artist: thirty genres",
+   "genres": [
+    {
+     "id": "41fe3260-fcc1-450b-bd5a-803886c56912",
+     "name": "techno",
+     "count": 2
+    },
+    {
+     "id": "a2782cb6-1cd0-477c-a61d-b3f8b42dd1b3",
+     "name": "house",
+     "count": 9
+    },
+    {
+     "id": "2afc2320-384f-43a4-a71e-1b763c485045",
+     "name": "trance",
+     "count": 16
+    },
+    {
+     "id": "462f9321-6103-49c9-b6db-96219bce6f62",
+     "name": "drum and bass",
+     "count": 4
+    },
+    {
+     "id": "1b50083b-1afa-4778-82c8-548b309af783",
+     "name": "dubstep",
+     "count": 11
+    },
+    {
+     "id": "608b0471-7531-4854-a348-e698c69cb699",
+     "name": "ambient",
+     "count": 18
+    },
+    {
+     "id": "8eb583f1-4fd7-460c-8246-dcdccc0e3ef9",
+     "name": "idm",
+     "count": 6
+    },
+    {
+     "id": "60f00d05-df4d-496e-8f5a-c45c03a56ad4",
+     "name": "electro",
+     "count": 13
+    },
+    {
+     "id": "3b8f3f65-6caa-47c8-b076-fa59dfb69c43",
+     "name": "breakbeat",
+     "count": 20
+    },
+    {
+     "id": "cc38aba3-48ed-439a-83b9-f81a34a66598",
+     "name": "downtempo",
+     "count": 8
+    },
+    {
+     "id": "988e91a3-3341-416d-b7f8-7dbef6848dac",
+     "name": "synth-pop",
+     "count": 15
+    },
+    {
+     "id": "ccd19ebf-052c-4afe-8ad9-fbb0a73f94a7",
+     "name": "indie rock",
+     "count": 3
+    },
+    {
+     "id": "0bfffa19-4e4a-4bf7-bf53-6ec44f0a2f8e",
+     "name": "post-rock",
+     "count": 10
+    },
+    {
+     "id": "a4012b2e-5c27-4f81-8781-9ae5998d882c",
+     "name": "shoegaze",
+     "count": 17
+    },
+    {
+     "id": "ba318056-9ddf-46cd-8b95-61fc993b962d",
+     "name": "krautrock",
+     "count": 5
+    },
+    {
+     "id": "a715278f-1580-409f-8078-4ffbc800e08b",
+     "name": "jazz",
+     "count": 12
+    },
+    {
+     "id": "2377ff19-83e7-4873-b425-dce6d1ad4ef4",
+     "name": "jazz fusion",
+     "count": 19
+    },
+    {
+     "id": "1b5e7b16-336b-473e-a364-5120413a9827",
+     "name": "soul",
+     "count": 7
+    },
+    {
+     "id": "fe4ba6a1-9873-4fd0-a12b-a70c81818514",
+     "name": "funk",
+     "count": 14
+    },
+    {
+     "id": "a04d680b-b5c5-4f6a-87a3-f9f1ff98e3ea",
+     "name": "disco",
+     "count": 2
+    },
+    {
+     "id": "52faa157-6bad-4d86-a0ab-d4dec7d2513c",
+     "name": "hip hop",
+     "count": 9
+    },
+    {
+     "id": "45eb1d9c-588c-4dc8-9394-a14b7c8f02bc",
+     "name": "trip hop",
+     "count": 16
+    },
+    {
+     "id": "c72a5d45-75a8-4b35-9f48-67e49eb4b5e5",
+     "name": "dub",
+     "count": 4
+    },
+    {
+     "id": "02b2f720-d06e-42ce-85c2-1ecd4191ffcb",
+     "name": "reggae",
+     "count": 11
+    },
+    {
+     "id": "89c7c9b3-215e-482f-bce3-3219ffd0a222",
+     "name": "noise",
+     "count": 18
+    },
+    {
+     "id": "060beed7-e597-4c42-8e25-5bf8bd5dd3cb",
+     "name": "industrial",
+     "count": 6
+    },
+    {
+     "id": "89255676-1f14-4dd8-bbad-fca839d6aff4",
+     "name": "electronic",
+     "count": 13
+    },
+    {
+     "id": "68c81274-5770-4e7b-a4bf-ab0d7d425d99",
+     "name": "experimental",
+     "count": 20
+    },
+    {
+     "id": "c1313278-b276-4a79-9fc1-770dd62a8b83",
+     "name": "minimal techno",
+     "count": 8
+    },
+    {
+     "id": "54c01942-22fd-4184-9877-1db0089b18f1",
+     "name": "acid house",
+     "count": 15
+    }
+   ]
+  },
+  {
+   "id": "demo-single",
+   "name": "Demo · Single genre",
+   "disambiguation": "test artist: one genre",
+   "genres": [
+    {
+     "id": "a4012b2e-5c27-4f81-8781-9ae5998d882c",
+     "name": "shoegaze",
+     "count": 6
+    }
+   ]
+  },
+  {
+   "id": "demo-no-genres",
+   "name": "Demo · No genres",
+   "disambiguation": "test artist: no genre votes yet",
+   "genres": []
+  },
+  {
+   "id": "demo-long-name",
+   "name": "Demo · An Artist With A Very Long Name Indeed",
+   "disambiguation": "test artist: long name on the label",
+   "genres": [
+    {
+     "id": "0bfffa19-4e4a-4bf7-bf53-6ec44f0a2f8e",
+     "name": "post-rock",
+     "count": 12
+    },
+    {
+     "id": "608b0471-7531-4854-a348-e698c69cb699",
+     "name": "ambient",
+     "count": 7
+    },
+    {
+     "id": "75c5866f-0212-4c02-9650-de475dda157e",
+     "name": "drone",
+     "count": 4
+    },
+    {
+     "id": "6ed4e4d1-9a97-4e2c-b8df-083754f154f4",
+     "name": "classical",
+     "count": 3
+    }
+   ]
+  }
+ ]
+}

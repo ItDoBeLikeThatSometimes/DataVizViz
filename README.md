@@ -145,6 +145,11 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
 - **Magnifier** (button at the top right of the chart, or **M**): a lens follows the pointer
   and enlarges the chart under it (1.25–4×, slider or Ctrl + scroll). With it on, a click
   that misses every genre picks the nearest one, ringed in the lens first.
+- **Demo mode:** open the page with `?demo` (e.g. `http://localhost:4173/?demo`) and type
+  "demo" in the search box: seven made-up test artists (`data/demo/artists.json`, named
+  "Demo · …": two families, nine genres, a lopsided record with thin slices, thirty genres,
+  one genre, none, a long name) open side B without any request to MusicBrainz, ListenBrainz
+  or Wikidata. Their genre IDs are real MusicBrainz genres; the votes are invented.
 - **Frame meter:** open the page with `?fps` to see the frame rate and how smooth the last
   camera move was.
 

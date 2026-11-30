@@ -5,7 +5,7 @@ import { radialView, setSpinning, spinTransform, spinAngle } from './radial-view
 import { startFpsMeter } from './fps-meter.js';
 import { loadGenreInfo, loadGenreTracks, panelContent, renderGenrePanel, renderArtistPanel } from './genre-panel.js';
 import { artistView } from './artist-side.js';
-import { searchArtists, loadArtist, loadArtistSummary, BusyError } from './artist.js';
+import { searchArtists, loadArtist, loadArtistSummary, BusyError, DEMO } from './artist.js';
 import { navigationPath, isUpstream, layoutRadial, CENTER_DOT, NODE_DOT } from './radial.js';
 
 const $ = id => document.getElementById(id);
@@ -1281,6 +1281,7 @@ async function start() {
     render();
     if (new URLSearchParams(location.search).has('fps')) startFpsMeter(() => !!walk || flipping || panel.animating);
     startHistory();
+    if (DEMO) $('search').placeholder = 'Demo mode: type “demo” for test artists…';
     // Genre window contents load in the background; the window fills once they arrive.
     loadGenreInfo().then(info => { genreInfo = info; if (panel.open && !panel.animating) fillPanel(false); });
     loadGenreTracks().then(tracks => { genreTracks = tracks; if (panel.open && !panel.animating) fillPanel(false); });

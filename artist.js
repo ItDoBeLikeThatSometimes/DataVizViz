@@ -12,6 +12,14 @@ let queue = Promise.resolve(), lastRequest = 0;
 
 export class BusyError extends Error {}
 
+// Demo mode (open the page with ?demo): artist search and lookup use a few made-up test
+// artists from data/demo/artists.json and send nothing to MusicBrainz, ListenBrainz or
+// Wikidata, so side B can be tested offline or while MusicBrainz is refusing requests.
+// The artists are named "Demo · …"; their genre IDs are real, their votes invented.
+export const DEMO = typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
+let demoList = null;
+const demoArtists = () => (demoList ??= fetch('data/demo/artists.json').then(r => r.json()).then(d => d.artists));
+
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   const timer = setTimeout(resolve, ms);
   signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason ?? new DOMException('Aborted', 'AbortError')); }, { once: true });
@@ -82,6 +90,11 @@ async function listenCounts(ids, signal) {
 export async function searchArtists(query, { signal, limit = 8 } = {}) {
   const q = query.trim();
   if (q.length < 2) return [];
+  if (DEMO) {
+    const text = q.toLowerCase();
+    return (await demoArtists()).filter(a => a.name.toLowerCase().includes(text) || 'demo'.startsWith(text) || text.startsWith('demo'))
+      .slice(0, limit).map(a => ({ id: a.id, name: a.name, disambiguation: a.disambiguation, type: 'Test artist', country: '', score: 100, listens: 0 }));
+  }
   const data = await mbFetch(`/artist?query=${encodeURIComponent(artistQuery(q))}&limit=25`, signal);
   const artists = (data.artists ?? []).map(a => ({
     id: a.id, name: a.name, disambiguation: a.disambiguation ?? '', type: a.type ?? '',
@@ -100,6 +113,13 @@ export function rankArtists(artists) {
 
 /** An artist with its MusicBrainz genres (with vote counts) and Spotify / Wikidata links. */
 export async function loadArtist(id, { signal } = {}) {
+  if (id.startsWith('demo-')) {
+    const a = (await demoArtists()).find(x => x.id === id);
+    if (!a) throw new Error('unknown demo artist');
+    return { id: a.id, name: a.name, disambiguation: a.disambiguation, type: 'Test artist', area: '', begin: '', end: '', ended: false,
+      genres: a.genres.filter(g => g.count > 0).sort((x, y) => y.count - x.count || x.name.localeCompare(y.name)),
+      spotify: null, wikidata: null, url: 'data/demo/artists.json' };
+  }
   const a = await mbFetch(`/artist/${encodeURIComponent(id)}?inc=genres+url-rels`, signal);
   const urls = (a.relations ?? []).map(r => r.url?.resource ?? '');
   const matches = pattern => [...new Set(urls.map(u => u.match(pattern)?.[1]).filter(Boolean))];
