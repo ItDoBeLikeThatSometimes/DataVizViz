@@ -110,7 +110,9 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   genre votes. The shares (rounded so they add up to 100) are listed in the window, not on
   the record, so no slice is labelled and another left out; hovering a slice shows its
   family, share and votes, and slices and list rows highlight each other. Genres closer to the label have more MusicBrainz
-  votes, and a dot's area is proportional to its votes. Where a thin slice holds several weak
+  votes (the inner ring is the artist's most votes, the outer ring is pinned at 2, the fewest a
+  genre needs to be shown, so close counts stay close), and a dot's area is proportional to
+  its votes. Where a thin slice holds several weak
   genres, the labels that would collide are hidden and show on hover. The
   window on the right shows the artist's Wikipedia summary, facts, genres with vote counts and
   a Spotify player. Clicking a genre (or "All genres", or Esc) flips back to side A and

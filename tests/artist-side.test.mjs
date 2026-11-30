@@ -162,3 +162,16 @@ test('side B: one colour per slice; extra families share one "Other families" sl
   }
   model.setColorMode('original');
 });
+
+test('side B vote scale: outer ring pinned at 2 votes, so close counts sit close together', async () => {
+  const { MIN_VOTES } = await import('../artist-side.js');
+  const names = ['techno', 'house', 'trance'];
+  const g = (name, count) => ({ id: model.genres.find(x => x.mbName === name).id, name, count });
+  const layout = layoutArtist(model, { name: 'T', genres: [g('techno', 19), g('house', 18)] });
+  assert.equal(layout.min, MIN_VOTES);
+  const r = name => layout.nodes.find(n => n.genre.mbName === name).r;
+  assert(r('house') - r('techno') < (layout.rOut - layout.rIn) / 10, '18 and 19 votes are not a ring apart');
+  const withTwo = layoutArtist(model, { name: 'T', genres: [g('techno', 19), g('trance', 2)] });
+  assert.equal(withTwo.nodes.find(n => n.genre.mbName === 'trance').r, withTwo.rOut, '2 votes sit on the outer ring');
+  assert.equal(names.length, 3);
+});

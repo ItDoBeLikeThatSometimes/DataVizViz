@@ -597,7 +597,7 @@ function drawCallout(animated) {
   const link = svgElement('path', { class: 'callout-link', d: `M${toWorld(sx, sy)} L${toWorld(cx + rise, joinY)} L${toWorld(r.x0, joinY)}`, 'stroke-width': 2 / scale });
   // While it is being drawn it sits on the effects layer (drawing it inside the chart would
   // redraw every genre each frame); once drawn it moves under the genres' dots and labels.
-  const settle = () => { if (link.isConnected) world.insertBefore(link, world.querySelector('.nodes')); };
+  const settle = () => { if (!animated || link.isConnected) world.insertBefore(link, world.querySelector('.nodes')); };   // (after an animated draw: unless the window closed meanwhile)
   if (animated) fxWorld.append(link); else settle();
   const paths = [link, ...[
     `M${r.x0},${joinY} V${r.y0} H${r.x1} V${mid}`,                             // up, across the top, half down

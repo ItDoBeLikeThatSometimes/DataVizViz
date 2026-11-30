@@ -18,6 +18,7 @@ const LABEL = '#d9d4c4';
 // never shrink below DOT.min (to stay visible and clickable); only genres with very few
 // votes next to a much stronger one reach that floor, and the note says so.
 export const DOT = { max: 10, min: 2.5 };
+export const MIN_VOTES = 2;   // fewest votes a genre needs to be shown (see fingerprintGenres)
 export const dotRadius = (count, max, k = 1) => Math.max(DOT.min, DOT.max * Math.sqrt(count / Math.max(1, max))) * k;
 
 // Slice colours for the colour-blind safe mode. Slices only touch their neighbours (and the
@@ -74,7 +75,14 @@ export function layoutArtist(model, artist) {
   const { shown, hidden } = fingerprintGenres(artist, id => model.byId.has(id));   // single-vote genres left out
   const genres = shown.map(g => ({ ...g, genre: model.byId.get(g.id) }));
   const k = Math.min(1.6, emphasisFor(genres.length * 2));
-  const max = Math.max(1, ...genres.map(g => g.count)), min = Math.min(max, ...genres.map(g => g.count));
+  // Vote scale: the outer ring is pinned at MIN_VOTES, the fewest votes a genre needs to be
+  // shown (single-vote genres are left out), and the inner ring is the artist's most votes.
+  // Pinning the outer end (instead of using this artist's fewest votes) keeps small
+  // differences small: 18 and 19 votes sit close together, not a whole ring apart (the
+  // radial version of a truncated axis). Only when every genre has a single vote (then all
+  // are kept) does the scale start at 1.
+  const max = Math.max(1, ...genres.map(g => g.count));
+  const min = Math.min(MIN_VOTES, max, ...genres.map(g => g.count));
 
   // Families, heaviest first. The slices are a pie of the votes: a family's angle is its
   // share of all the artist's genre votes, so the slices add up to the whole record.
