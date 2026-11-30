@@ -65,34 +65,51 @@ test('artist search forgives typos and puts well-known artists first', () => {
   assert.equal(exact[0].name, 'Flume');
 });
 
-// Label boxes on side B: each genre's label runs outward from its dot along its angle.
-// Boxes are rotated rectangles; two overlap when no separating axis exists.
-function labelBoxes(layout) {
-  const k = layout.emphasis, out = [];
-  for (const n of layout.nodes) {
-    const w = (n.genre.name.length + String(n.count).length + 1.5) * 0.52 * 12.5 * k, h = 12.5 * k * 0.9;
-    const r0 = n.r + n.size + 6 * k, u = [Math.cos(n.angle), Math.sin(n.angle)], v = [-u[1], u[0]];
-    out.push({ n, c: [layout.center.x + (r0 + w / 2) * u[0], layout.center.y + (r0 + w / 2) * u[1]], u, v, hw: w / 2, hh: h / 2 });
-    out.push({ n, dot: true, c: [n.x, n.y], u, v, hw: n.size, hh: n.size });
+// Label and dot boxes come from the layout module (labelBox, dotBox, boxesOverlap).
+async function overlapsIn(layout) {
+  const { labelBox, dotBox, boxesOverlap } = await import('../artist-side.js');
+  const c = { x: 0, y: 0 }, k = layout.emphasis;
+  const boxes = [...layout.nodes.filter(n => n.label).map(n => labelBox(n, c, k)), ...layout.nodes.map(n => dotBox(n, c, k))];
+  const found = [];
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    if (boxes[i].n === boxes[j].n || boxes[i].dot && boxes[j].dot) continue;
+    if (boxesOverlap(boxes[i], boxes[j])) found.push(`${boxes[i].n.genre.name} × ${boxes[j].n.genre.name}`);
   }
-  return out;
+  return found;
 }
-const project = (b, axis) => { const c = b.c[0] * axis[0] + b.c[1] * axis[1], e = b.hw * Math.abs(b.u[0] * axis[0] + b.u[1] * axis[1]) + b.hh * Math.abs(b.v[0] * axis[0] + b.v[1] * axis[1]); return [c - e, c + e]; };
-const boxesOverlap = (a, b) => [a.u, a.v, b.u, b.v].every(axis => { const p = project(a, axis), q = project(b, axis); return p[1] > q[0] + 0.5 && q[1] > p[0] + 0.5; });
 
-test('side B genre labels never overlap each other or the dots, for crowded artists too', () => {
+test('side B genre labels never overlap each other or the dots, for crowded artists too', async () => {
   let seed = 11; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const inFamily = name => model.genres.filter(g => g.connected && model.familyById.get(g.family)?.name === name);
   for (let s = 0; s < 60; s++) {
     const genres = [];
     for (const [family, n] of [['Electronic', 3 + s % 25], ['Rock', s % 9], ['Jazz', s % 4], ['Pop', s % 6]])
       for (const g of inFamily(family).sort(() => rand() - 0.5).slice(0, n)) genres.push({ id: g.id, name: g.mbName, count: 2 + Math.floor(rand() ** 2 * 20) });
-    const layout = layoutArtist(model, { name: 'Test', genres }), boxes = labelBoxes(layout);
-    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
-      if (boxes[i].n === boxes[j].n || boxes[i].dot && boxes[j].dot) continue;
-      assert(!boxesOverlap(boxes[i], boxes[j]), `${boxes[i].n.genre.name} and ${boxes[j].n.genre.name} overlap (${layout.nodes.length} genres)`);
-    }
+    const layout = layoutArtist(model, { name: 'Test', genres });
+    assert.deepEqual(await overlapsIn(layout), [], `${layout.nodes.length} genres`);
   }
+});
+
+test('side B slices are a pie of the votes: angles match vote shares, printed percentages add up to 100', async () => {
+  let seed = 5; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const inFamily = name => model.genres.filter(g => g.connected && model.familyById.get(g.family)?.name === name);
+  let hidden = 0;
+  for (let s = 0; s < 200; s++) {
+    // Lopsided artists: one family with most votes, others with several weak genres in thin slices.
+    const fams = ['Electronic', 'Rock', 'Jazz', 'Pop', 'Hip hop', 'Folk'], big = fams[s % fams.length], genres = [];
+    for (const fam of fams) for (const g of inFamily(fam).sort(() => rand() - 0.5).slice(0, fam === big ? 1 + Math.floor(rand() * 4) : Math.floor(rand() * 8)))
+      genres.push({ id: g.id, name: g.mbName, count: fam === big ? 20 + Math.floor(rand() * 60) : 2 + Math.floor(rand() * 3) });
+    if (!genres.length) continue;
+    const layout = layoutArtist(model, { name: 'T', genres }), total = layout.nodes.reduce((a, n) => a + n.count, 0);
+    for (const sl of layout.slices) {
+      const votes = sl.genres.reduce((a, g) => a + g.count, 0);
+      assert(Math.abs((sl.end - sl.start) / (2 * Math.PI) - votes / total) < 1e-9, 'slice angle = vote share');
+    }
+    assert.equal(layout.slices.reduce((a, sl) => a + sl.percent, 0), 100);
+    assert.deepEqual(await overlapsIn(layout), []);
+    hidden += layout.nodes.filter(n => !n.label).length;
+  }
+  assert(hidden > 0, 'crowded thin slices do hide some labels');
 });
 
 test('colour-blind safe side B: touching slices always get a checked pair, distinct up to seven', async () => {

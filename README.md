@@ -106,7 +106,11 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   people listen to them (ListenBrainz), so well-known artists come first. Choosing an
   artist flips the record over to side B: the artist's **genre fingerprint**. The record is cut
   into slices, one per top-level genre family the artist is tagged with (coloured as on side
-  A); genres closer to the label have more MusicBrainz votes, and dot size repeats it. The
+  A). The slices are a pie of the votes: each family's angle is its share of the artist's
+  genre votes, printed as a percentage (rounded so the numbers add up to 100) on the slice
+  where it fits and always in the window. Genres closer to the label have more MusicBrainz
+  votes, and a dot's area is proportional to its votes. Where a thin slice holds several weak
+  genres, the labels that would collide are hidden and show on hover. The
   window on the right shows the artist's Wikipedia summary, facts, genres with vote counts and
   a Spotify player. Clicking a genre (or "All genres", or Esc) flips back to side A and
   travels there. MusicBrainz allows about one request per second; the app queues requests

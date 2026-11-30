@@ -147,7 +147,7 @@ const autoplaySwitch = () => `<label class="gp-autoplay" title="Start the first 
  * Side B window: an artist from MusicBrainz, the opening of its Wikipedia article (when it
  * has loaded), its genres with vote counts (each travels to the genre) and Spotify's player.
  */
-export function renderArtistPanel(el, artist, summary, { model, onTravel, autoplay = false, colorOf = g => model.colorOf(g) }) {
+export function renderArtistPanel(el, artist, summary, { model, onTravel, autoplay = false, colorOf = g => model.colorOf(g), families = [] }) {
   const life = artist.begin ? `${artist.begin.slice(0, 4)}–${artist.ended ? (artist.end || '?').slice(0, 4) : ''}` : '';
   const facts = [['Type', artist.type], ['Area', artist.area], [artist.type === 'Person' ? 'Born' : 'Active', artist.type === 'Person' ? artist.begin : life]].filter(([, v]) => v);
   const { shown: known, hidden } = fingerprintGenres(artist, id => model.byId.has(id));
@@ -161,6 +161,7 @@ export function renderArtistPanel(el, artist, summary, { model, onTravel, autopl
       ${summary ? `<section class="gp-summary"><p>${escapeHtml(summary.text)}</p>
         <p class="gp-credit">Excerpt from Wikipedia: <a href="${escapeHtml(summary.url)}" target="_blank" rel="noopener">${escapeHtml(summary.title)} ↗</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p></section>` : ''}
       ${facts.length ? `<dl class="gp-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join('')}</dl>` : ''}
+      ${families.length > 1 ? `<section><h3>Share of the votes by genre family</h3><ul class="gp-shares">${families.map(f => `<li style="--dot:${f.color}"><i></i><span>${escapeHtml(f.name)}</span><b>${f.percent}%</b></li>`).join('')}</ul></section>` : ''}
       <section><h3>Genres on MusicBrainz</h3>
         ${known.length ? `<div class="gp-artist-genres">${known.map(g => `<button class="gp-genre" data-id="${escapeHtml(g.id)}" style="--dot:${colorOf(model.byId.get(g.id))}"><i></i>${escapeHtml(model.byId.get(g.id).name)} <span>${g.count}</span></button>`).join('')}</div>
         <p class="gp-credit">Numbers are votes by MusicBrainz users${hidden ? `; ${hidden} ${hidden === 1 ? 'genre' : 'genres'} with a single vote not shown` : ''}. Click a genre to flip to side A and travel there.</p>`

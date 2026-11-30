@@ -72,7 +72,8 @@ export function layoutArtist(model, artist) {
   const k = Math.min(1.6, emphasisFor(genres.length * 2));
   const max = Math.max(1, ...genres.map(g => g.count)), min = Math.min(max, ...genres.map(g => g.count));
 
-  // Families, heaviest first; a slice's angle mixes its share of votes and of genres.
+  // Families, heaviest first. The slices are a pie of the votes: a family's angle is its
+  // share of all the artist's genre votes, so the slices add up to the whole record.
   const byFamily = new Map();
   for (const g of genres) {
     const fid = g.genre.family;
@@ -81,6 +82,11 @@ export function layoutArtist(model, artist) {
   }
   const families = [...byFamily.values()].sort((a, b) => (a.id === NO_PARENT_FAMILY) - (b.id === NO_PARENT_FAMILY) || b.votes - a.votes || a.name.localeCompare(b.name));
   const totalVotes = families.reduce((n, f) => n + f.votes, 0) || 1;
+  // Printed percentages, rounded so they still add up to 100 (largest remainder).
+  const exact = families.map(f => 100 * f.votes / totalVotes), floor = exact.map(Math.floor);
+  let rest = 100 - floor.reduce((a, b) => a + b, 0);
+  exact.map((e, i) => [e - floor[i], i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => { if (rest > 0) { floor[i]++; rest--; } });
+  families.forEach((f, i) => { f.percent = floor[i]; });
   // Colour-blind safe mode: Okabe–Ito slice colours, each family keeping its colour where
   // the touching-slice rule allows; a changed colour is remembered for the whole app.
   if (model.colorMode === 'relation') {
@@ -93,16 +99,27 @@ export function layoutArtist(model, artist) {
   let angle = -Math.PI / 2;
   const nodes = [], slices = [];
   for (const f of families) {
-    const share = families.length === 1 ? 1 : 0.5 * f.votes / totalVotes + 0.5 * f.genres.length / genres.length;
+    const share = f.votes / totalVotes;
     const span = 2 * Math.PI * share, start = angle, end = angle + span;
     slices.push({ ...f, start, end });
     const pad = Math.min(0.12, span * 0.15), step = (span - 2 * pad) / Math.max(1, f.genres.length);
     f.genres.forEach((g, i) => {
       const a = families.length === 1 && f.genres.length > 1 ? start + (i + 0.5) * span / f.genres.length : start + pad + (i + 0.5) * step;
       const r = R_IN + (1 - (g.count - min) / Math.max(1, max - min)) * (R_OUT - R_IN);
-      nodes.push({ id: g.id, genre: g.genre, count: g.count, family: f.id, color: f.color, angle: a, r, dx: r * Math.cos(a), dy: r * Math.sin(a), size: dotRadius(g.count, max, k) });
+      nodes.push({ id: g.id, genre: g.genre, count: g.count, label: true, family: f.id, color: f.color, angle: a, r, dx: r * Math.cos(a), dy: r * Math.sin(a), size: dotRadius(g.count, max, k) });
     });
     angle = end;
+  }
+
+  // Labels: the slices are exact, so a thin slice can hold several weak genres at almost the
+  // same angle. Labels are placed from the most-voted genre down, and one that would hit an
+  // already placed label or any dot is hidden (it shows on hover; the window lists every
+  // genre with its votes). Dots never overlap, only labels can.
+  const placed = nodes.filter(() => false), dots = nodes.map(n => dotBox(n, cxy0, k));
+  for (const n of [...nodes].sort((a, b) => b.count - a.count || a.angle - b.angle)) {
+    const box = labelBox(n, cxy0, k);
+    n.label = !placed.some(b => boxesOverlap(b, box)) && !dots.some(d => d.n !== n && boxesOverlap(d, box));
+    if (n.label) placed.push(box);
   }
 
   // Bounds: dots plus outward labels, symmetric around the centre (as on side A).
@@ -132,6 +149,18 @@ function widestGap(angles) {
   return best.mid;
 }
 
+// Label and dot boxes (rotated rectangles, relative to the record's centre) and their
+// overlap test (separating axes). Exported for the tests.
+const cxy0 = { x: 0, y: 0 };
+export function labelBox(n, c, k) {
+  const w = (n.genre.name.length + String(n.count).length + 1.5) * 0.52 * LABEL_SIZE * k, h = LABEL_SIZE * k * 0.9;
+  const r0 = n.r + n.size + 6 * k, u = [Math.cos(n.angle), Math.sin(n.angle)], v = [-u[1], u[0]];
+  return { n, c: [c.x + (r0 + w / 2) * u[0], c.y + (r0 + w / 2) * u[1]], u, v, hw: w / 2, hh: h / 2 };
+}
+export const dotBox = (n, c, k) => { const u = [Math.cos(n.angle), Math.sin(n.angle)]; return { n, dot: true, c: [c.x + n.dx, c.y + n.dy], u, v: [-u[1], u[0]], hw: n.size, hh: n.size }; };
+const project = (b, ax) => { const c = b.c[0] * ax[0] + b.c[1] * ax[1], e = b.hw * Math.abs(b.u[0] * ax[0] + b.u[1] * ax[1]) + b.hh * Math.abs(b.v[0] * ax[0] + b.v[1] * ax[1]); return [c - e, c + e]; };
+export const boxesOverlap = (a, b) => [a.u, a.v, b.u, b.v].every(ax => { const p = project(a, ax), q = project(b, ax); return p[1] > q[0] + 0.5 && q[1] > p[0] + 0.5; });
+
 const arcPath = (cx, cy, r0, r1, a0, a1) => {
   const p = (r, a) => `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`, large = a1 - a0 > Math.PI ? 1 : 0;
   if (a1 - a0 >= 2 * Math.PI - 1e-6) return `M${cx + r1},${cy} A${r1},${r1} 0 1,1 ${cx - r1},${cy} A${r1},${r1} 0 1,1 ${cx + r1},${cy} M${cx + r0},${cy} A${r0},${r0} 0 1,0 ${cx - r0},${cy} A${r0},${r0} 0 1,0 ${cx + r0},${cy}Z`;
@@ -142,12 +171,12 @@ export const artistView = {
   id: 'artist',
   title: 'SIDE B / ARTIST FINGERPRINT',
   fit: true, minScale: 0.3, maxFit: 1.25,
-  legend: '<span>Slices: top-level genre families</span><span>Nearer the label: more MusicBrainz votes for that genre</span><span>Dot area: proportional to votes</span><span class="radial-hint">Click a genre to flip back to side A and travel there</span>',
+  legend: '<span>Slice: a top-level family’s share of the artist’s genre votes (adds up to 100%)</span><span>Nearer the label: more MusicBrainz votes for that genre</span><span>Dot area: proportional to votes</span><span class="radial-hint">Click a genre to flip back to side A and travel there</span>',
   layout: (graph, { model, artist }) => layoutArtist(model, artist),
   listed: layout => layout.nodes.map(n => n.genre),
   countText: layout => `${layout.artist.name} · ${layout.nodes.length} ${layout.nodes.length === 1 ? 'genre' : 'genres'} in ${layout.slices.length} ${layout.slices.length === 1 ? 'family' : 'families'}`,
   note: (graph, layout) => layout.nodes.length
-    ? `The genres MusicBrainz users have tagged ${layout.artist.name} with, grouped by top-level genre. The closer a genre sits to the label, the more votes it has (most: ${layout.max}); a dot's area is proportional to its votes${layout.nodes.some(n => n.count / layout.max < (DOT.min / DOT.max) ** 2) ? ` (dots for very few votes are kept at a minimum size so they stay visible)` : ''}.${layout.hidden ? ` ${layout.hidden} genres with a single vote are left out.` : ''} Click a genre to go to it on side A.`
+    ? `The genres MusicBrainz users have tagged ${layout.artist.name} with, grouped by top-level genre. Each slice is that family's share of the votes: ${layout.slices.map(sl => `${sl.name} ${sl.percent}%`).join(', ')}. The closer a genre sits to the label, the more votes it has (most: ${layout.max}); a dot's area is proportional to its votes${layout.nodes.some(n => !n.label) ? ' (where a thin slice is crowded, the weakest genres show their name on hover)' : ''}${layout.nodes.some(n => n.count / layout.max < (DOT.min / DOT.max) ** 2) ? ` (dots for very few votes are kept at a minimum size so they stay visible)` : ''}.${layout.hidden ? ` ${layout.hidden} genres with a single vote are left out.` : ''} Click a genre to go to it on side A.`
     : `MusicBrainz has no genre votes for ${layout.artist.name} yet. Anyone with a MusicBrainz account can add them on the artist's page.`,
 
   draw({ defs, world, layout, model }) {
@@ -162,7 +191,7 @@ export const artistView = {
     const famSize = 10.5 * Math.min(k, 1.25), famR = (layout.vinyl.labelR + 10 * k + layout.rIn - 28) / 2;
     layout.slices.forEach((s, i) => {
       guides.append(svgElement('path', { d: arcPath(cx, cy, layout.rIn - 28, layout.rOut + 26, s.start, s.end), fill: s.color, 'fill-opacity': 0.07, stroke: s.color, 'stroke-opacity': 0.35, 'stroke-width': 1 }));
-      const name = s.name.toUpperCase(), span = Math.min(s.end - s.start, 2 * Math.PI - 0.2) - 0.08;
+      const name = `${s.name.toUpperCase()} ${s.percent}%`, span = Math.min(s.end - s.start, 2 * Math.PI - 0.2) - 0.08;
       if (name.length * famSize * 0.72 > famR * span) return;
       const mid = (s.start + s.end) / 2, lower = Math.sin(mid) > 0.2;
       const [a0, a1] = lower ? [mid + span / 2, mid - span / 2] : [mid - span / 2, mid + span / 2];
@@ -194,6 +223,7 @@ export const artistView = {
       g.append(svgElement('circle', { class: 'node-dot', r: n.size, fill: n.color, 'fill-opacity': 0.85, stroke: n.color, 'stroke-width': 1.4 }));
       const label = svgElement('text', { class: 'graph-label', x: left ? -n.size - 6 * k : n.size + 6 * k, y: 4 * k, 'text-anchor': left ? 'end' : 'start',
         transform: `rotate(${deg(n.angle) + (left ? 180 : 0)})`, fill: '#e5e4d4', 'font-size': LABEL_SIZE * k });
+      if (!n.label) label.classList.add('label-hidden');
       label.append(document.createTextNode(n.genre.name));
       label.append(svgElement('tspan', { class: 'radial-more', dx: 5 * k, 'font-size': 10 * k }, String(n.count)));
       g.append(label);

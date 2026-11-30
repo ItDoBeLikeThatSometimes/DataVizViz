@@ -319,3 +319,9 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .size-step { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; }
 .size-key svg { width:16px; height:16px; margin-left:6px; }
 .size-key circle { fill:#c7cdb7; }
+.artist-node .graph-label.label-hidden { visibility:hidden; }
+.artist-node:hover .graph-label.label-hidden, .artist-node.selected-node .graph-label.label-hidden { visibility:visible; }
+.gp-shares { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:4px 16px; font-size:13px; }
+.gp-shares li { display:flex; align-items:center; gap:8px; }
+.gp-shares i { width:10px; height:10px; border-radius:2px; background:var(--dot); flex:none; }
+.gp-shares b { margin-left:auto; font-weight:700; color:var(--paper); font-variant-numeric:tabular-nums; }
