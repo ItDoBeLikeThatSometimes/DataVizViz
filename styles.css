@@ -313,3 +313,9 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 /* Same family vs other, overview: the hovered genre shows its family colour. */
 .radial-node.hue-on .node-dot { fill:var(--hue); stroke:var(--hue); }
 .radial-node.hue-on .graph-label { fill:var(--hue); }
+/* Overview size classes in the legend (graduated symbols). */
+.size-key { gap:6px !important; }
+.size-key { flex-wrap:wrap; }
+.size-step { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; }
+.size-key svg { width:16px; height:16px; margin-left:6px; }
+.size-key circle { fill:#c7cdb7; }

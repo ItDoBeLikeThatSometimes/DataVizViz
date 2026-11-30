@@ -27,6 +27,15 @@ function nodeStyle(g, layout, model, isCenter) {
   return same ? { color: model.colorOf(centre), filled: true, label: '#e5e4d4' } : { color: OTHER_COLOR, filled: false, label: '#98a294' };
 }
 let legendModel = null;   // the model the legend's arrow colours follow (set when drawing)
+let legendMode = '';      // the layout mode last drawn (the overview adds the size classes)
+
+// Overview dot size: graduated symbols (classed, as in thematic cartography). The number of
+// genres below a top-level genre spans 2–359, too wide for dots whose area is proportional
+// (the smallest would be invisible), so the counts fall into four classes with clearly
+// different sizes and a legend; size claims only "a larger class", and +N gives the exact
+// number. Breaks at 5, 20 and 100 split the 114 families 68 · 30 · 12 · 4.
+export const SIZE_CLASSES = [{ from: 2, label: '2–4', r: 2.6 }, { from: 5, label: '5–19', r: 4 }, { from: 20, label: '20–99', r: 5.6 }, { from: 100, label: '100+', r: 7.5 }];
+export const sizeClass = count => SIZE_CLASSES.findLast(c => count >= c.from) ?? SIZE_CLASSES[0];
 // Line style shows the kind of relation, colour and arrowhead its direction.
 const DASH = { parent: 'none', subgenre: 'none', component: '7 4', fusion: '7 4', influencedBy: '1.5 4', influenced: '1.5 4' };
 const VERB = { parent: 'has subgenre', subgenre: 'has subgenre', component: 'is part of the fusion genre', fusion: 'is part of the fusion genre', influencedBy: 'influenced', influenced: 'influenced' };
@@ -135,7 +144,7 @@ export const radialView = {
   entry: null,
   get legend() {
     const a = arrows(legendModel), relation = legendModel?.colorMode === 'relation';
-    return `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="arrow-key" style="background:${a.in}"></i>Arrow into the centre genre</span><span><i class="arrow-key" style="background:${a.out}"></i>Arrow out of it</span>${relation ? `<span><i class="family-key"></i>Same family as the centre</span><span><i class="family-key family-key-other"></i>Another family</span>` : ''}<span class="radial-hint">+N: more branches below</span>`;
+    return `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="arrow-key" style="background:${a.in}"></i>Arrow into the centre genre</span><span><i class="arrow-key" style="background:${a.out}"></i>Arrow out of it</span>${relation ? `<span><i class="family-key"></i>Same family as the centre</span><span><i class="family-key family-key-other"></i>Another family</span>` : ''}${legendMode === 'overview' ? `<span class="size-key">Subgenres:${SIZE_CLASSES.map(c => `<span class="size-step"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="${c.r}"/></svg>${c.label}</span>`).join('')}</span>` : ''}<span class="radial-hint">+N: more branches below</span>`;
   },
   layout: (graph, { model, center, families, query }) => layoutRadial(model, { center, families, query }),
   listed: layout => layout.nodes.map(n => n.genre),
@@ -146,12 +155,12 @@ export const radialView = {
   },
   note: (graph, layout) => layout.mode === 'focus'
     ? `The centre genre's neighbourhood. Inner ring: its parents and fusion components (at the top), then its subgenres and the fusion genres it is part of. Outer ring: genres that influenced it and genres it influenced. Arrows point from parent to subgenre, from component to fusion genre and from influencer to influenced; hover a line for the relation. Click any genre to move it to the centre; use the trail above the chart to go back.`
-    : `Each dot is a top-level genre, sized by how many genres sit below it. Click one to start exploring, or search to pick any genre. Main-genre buttons filter this ring.`,
+    : `Each dot is a top-level genre. Its size shows how many genres sit below it, in four classes (2–4, 5–19, 20–99, 100+; see the legend); +N gives the exact number. Click one to start exploring, or search to pick any genre. Main-genre buttons filter this ring.`,
 
   draw({ defs, world, layout, model }) {
     if (radialView.entry?.mode === 'still') world.classList.add('radial-still');
     const { x: cx, y: cy } = layout.center, k = layout.emphasis ?? 1;
-    legendModel = model;
+    legendModel = model; legendMode = layout.mode;
     const arrow = arrows(model);
     for (const [id, color] of [['radial-arrow-in', arrow.in], ['radial-arrow-out', arrow.out]]) {
       const marker = svgElement('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 9 * k, markerHeight: 9 * k, markerUnits: 'userSpaceOnUse', orient: 'auto' });
@@ -193,7 +202,7 @@ export const radialView = {
       // hovering one shows it in its family colour (see highlight).
       if (model.colorMode === 'relation' && !layout.focus) group.style.setProperty('--hue', model.colorOf(g));
       // Overview dots grow with branch size, capped so neighbours never overlap (the +N label gives the exact count).
-      const size = layout.mode === 'overview' ? Math.min(7.5, 2.5 + Math.sqrt(familySize.get(g.id) || 1) * .45) * k : (isCenter ? CENTER_DOT : NODE_DOT) * k;
+      const size = layout.mode === 'overview' ? sizeClass(familySize.get(g.id) || 0).r * k : (isCenter ? CENTER_DOT : NODE_DOT) * k;
       group.append(svgElement('circle', { class: 'hit-area', r: Math.max(size + 6, 10), fill: 'transparent' }));
       group.append(svgElement('circle', { class: 'node-dot', r: size, fill: style.filled ? color : '#172019', stroke: color, 'stroke-width': 1.6 }));
       if (isCenter) {

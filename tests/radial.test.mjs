@@ -166,3 +166,14 @@ test('a genre with nothing above it gets an "All genres" node that leads back to
   assert(isUpstream(model, id('electronic'), ''));   // travelling there zooms out
   assert(!layoutRadial(model, { center: id('edm') }).byId.has(''), 'genres with a parent go up through it');
 });
+
+test('overview dot sizes are graduated: four ordered classes, every family in one', async () => {
+  const { SIZE_CLASSES, sizeClass } = await import('../radial-view.js');
+  const radii = SIZE_CLASSES.map(c => c.r);
+  assert.deepEqual(radii, [...radii].sort((a, b) => a - b), 'larger class, larger dot');
+  for (let i = 1; i < radii.length; i++) assert((radii[i] / radii[i - 1]) ** 2 >= 1.7, 'each class at least ~1.7x the area of the one below');
+  assert.equal(sizeClass(2).label, '2–4'); assert.equal(sizeClass(4).label, '2–4'); assert.equal(sizeClass(5).label, '5–19');
+  assert.equal(sizeClass(99).label, '20–99'); assert.equal(sizeClass(100).label, '100+'); assert.equal(sizeClass(359).label, '100+');
+  const counts = model.families.filter(f => f.id !== '__no_parent').map(f => sizeClass(f.count).label);
+  assert.deepEqual(SIZE_CLASSES.map(c => counts.filter(l => l === c.label).length), [68, 30, 12, 4]);
+});

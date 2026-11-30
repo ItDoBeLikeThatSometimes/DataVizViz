@@ -38,7 +38,10 @@ that start with a digit (2-step) are left as they are. The data files are unchan
 
 The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
 
-- It starts with a ring of the 114 top-level genres (or of search matches). Click a genre to
+- It starts with a ring of the 114 top-level genres (or of search matches). Dot size shows how
+  many genres sit below each one as **graduated symbols**: four classes (2–4, 5–19, 20–99,
+  100+) with a legend, because the counts span 2–359 and dots with proportional area would
+  make the small families invisible; +N gives the exact number. Click a genre to
   move it to the centre, and the view stays centred on it.
 - The inner ring holds its parents and fusion components, then its subgenres and the fusion
   genres it is part of; the outer ring holds the genres it was influenced by and influenced.
