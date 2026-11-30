@@ -135,7 +135,11 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   family: on side B, families get their own colour in order of votes until the colours run
   out and the rest share a light-grey "Other families" slice (listed in the window); in an
   original-colour genre view, a family whose colour is already used there is drawn as a grey
-  hollow "other family". *Original*: 16 pastels cycled over the
+  hollow "other family". The one deliberate exception is the original-colour overview: its
+  114 dots are 114 top-level genres, each labelled, so the 16 pastels repeat around the ring
+  (never on neighbours, always 16 places apart) to keep it lively; the note under the chart
+  says that colour does not mean a shared group there. The colour-blind safe mode has no
+  such exception. *Original*: 16 pastels cycled over the
   families, lively but not colour-blind safe. *Same family vs other (colour-blind safe)*: the
   drill-down only shows whether a genre shares the centre genre's family (filled, in its
   colour) or not (hollow, grey), and arrow direction is shown by lightness, so nothing relies

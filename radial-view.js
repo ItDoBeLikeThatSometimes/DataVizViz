@@ -175,7 +175,7 @@ export const radialView = {
   },
   note: (graph, layout) => layout.mode === 'focus'
     ? `The centre genre's neighbourhood. Inner ring: its parents and fusion components (at the top), then its subgenres and the fusion genres it is part of. Outer ring: genres that influenced it and genres it influenced. Arrows point from parent to subgenre, from component to fusion genre and from influencer to influenced; hover a line for the relation. Click any genre to move it to the centre; use the trail above the chart to go back.`
-    : `Each dot is a top-level genre. Its size shows how many genres sit below it, in four classes (2–4, 5–19, 20–99, 100+; see the legend); +N gives the exact number. Click one to start exploring, or search to pick any genre. Main-genre buttons filter this ring.`,
+    : `Each dot is a top-level genre. Its size shows how many genres sit below it, in four classes (2–4, 5–19, 20–99, 100+; see the legend); +N gives the exact number. In the original colours the 16 hues repeat around this ring (every dot is its own top-level genre, named by its label; same colours are 16 places apart), so here colour does not mean a shared group. Click one to start exploring, or search to pick any genre. Main-genre buttons filter this ring.`,
 
   draw({ defs, world, layout, model }) {
     if (radialView.entry?.mode === 'still') world.classList.add('radial-still');
