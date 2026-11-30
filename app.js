@@ -5,7 +5,7 @@ import { radialView, setSpinning, spinTransform, spinAngle } from './radial-view
 import { startFpsMeter } from './fps-meter.js';
 import { loadGenreInfo, loadGenreTracks, panelContent, renderGenrePanel, renderArtistPanel } from './genre-panel.js';
 import { artistView } from './artist-side.js';
-import { searchArtists, loadArtist, loadArtistSummary, BusyError, DEMO } from './artist.js';
+import { searchArtists, loadArtist, loadArtistSummary, BusyError, BlockedError, resetMusicBrainzBlock, DEMO } from './artist.js';
 import { navigationPath, isUpstream, layoutRadial, CENTER_DOT, NODE_DOT } from './radial.js';
 
 const $ = id => document.getElementById(id);
@@ -153,7 +153,7 @@ function scheduleArtistSearch(text) {
       artistState = { query: q, status: 'done', results };
     } catch (error) {
       if (error.name === 'AbortError') return;
-      artistState = { query: q, status: error instanceof BusyError ? 'busy' : 'error', results: [] };
+      artistState = { query: q, status: error instanceof BlockedError ? 'blocked' : error instanceof BusyError ? 'busy' : 'error', results: [] };
     }
     if ($('search').value.trim() === q) updateSearchList();
   }, ARTIST_DELAY);
@@ -211,7 +211,7 @@ function updateSearchList() {
     col.append(head, ul);
     return col;
   };
-  const artistEmpty = { idle: 'Type 2 letters or more', waiting: 'Searching MusicBrainz…', loading: 'Searching MusicBrainz…', busy: 'MusicBrainz is busy right now (it limits how often it can be asked); try again in a minute', error: 'MusicBrainz could not be reached', done: `No artist matches “${text.trim()}”` }[artistState.query === text.trim() ? artistState.status : 'waiting'];
+  const artistEmpty = { idle: 'Type 2 letters or more', waiting: 'Searching MusicBrainz…', loading: 'Searching MusicBrainz…', busy: 'MusicBrainz is busy right now (it limits how often it can be asked); try again in a minute', blocked: 'MusicBrainz is not answering requests from your network right now (its API is limited separately from the website). Try again in a few minutes, or open the page with ?demo for test artists', error: 'MusicBrainz could not be reached', done: `No artist matches “${text.trim()}”` }[artistState.query === text.trim() ? artistState.status : 'waiting'];
   list.replaceChildren(
     column('Genres', 'search-genres-title', genres.map((o, i) => option(o, i)), `No genre matches “${text.trim()}”`),
     column('Artists · MusicBrainz', 'search-artists-title', artists.map((o, i) => option(o, genres.length + i)), artistEmpty));
@@ -713,7 +713,10 @@ async function showArtist(id, name, { instant = false } = {}) {
   try { artist = await loadArtist(id, { signal: request.signal }); }
   catch (error) {
     if (error.name === 'AbortError') return;
-    chartStatus(error instanceof BusyError ? `MusicBrainz is busy, so ${name ?? 'the artist'} could not be loaded.` : `Could not load ${name ?? 'the artist'} (${error.message}).`, () => showArtist(id, name));
+    const who = name ?? 'the artist';
+    chartStatus(error instanceof BlockedError ? `MusicBrainz is not answering requests from your network right now, so ${who} could not be loaded. Its API is limited per network, separately from the website. Try again in a few minutes, or use ?demo to test with demo artists.`
+      : error instanceof BusyError ? `MusicBrainz is busy, so ${who} could not be loaded.` : `Could not load ${who} (${error.message}).`,
+      () => { resetMusicBrainzBlock(); showArtist(id, name); });
     return;
   }
   if (request.signal.aborted) return;

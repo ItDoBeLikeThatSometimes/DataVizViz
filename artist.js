@@ -3,14 +3,25 @@
 //   loadArtist(id)        -> { id, name, …, genres: [{ id, name, count }], spotify, wikidata }
 //   loadArtistSummary(q)  -> opening of the English Wikipedia article (via Wikidata), or null
 // MusicBrainz allows about one request per second and answers 503 when busy, so requests
-// are queued at least REQUEST_GAP apart and a busy answer is retried a few times.
+// are queued at least REQUEST_GAP apart and a busy answer is retried with growing pauses.
+// A request that gets no answer at all is given up after TIMEOUT (one queued request that
+// hangs would otherwise hold up every later one) and tried once more. MusicBrainz limits its
+// API per network, separately from its website; when it stops answering this network (a
+// request with no answer twice, or two in a row that stay busy), requests fail at once with
+// a BlockedError for BLOCK.coolDown instead of making every lookup wait.
 
 const MB = 'https://musicbrainz.org/ws/2';
-const REQUEST_GAP = 1100, RETRIES = 5;
+const REQUEST_GAP = 1100, BUSY_RETRIES = 4, TIMEOUT = 7000;
+const BLOCK = { until: 0, busyInARow: 0, coolDown: 2 * 60 * 1000 };
 const cache = new Map();
 let queue = Promise.resolve(), lastRequest = 0;
 
 export class BusyError extends Error {}
+/** MusicBrainz is not answering this network (rate limit or block); a kind of BusyError. */
+export class BlockedError extends BusyError {}
+/** "Try again": forget a detected block and ask MusicBrainz again. */
+export function resetMusicBrainzBlock() { BLOCK.until = 0; BLOCK.busyInARow = 0; }
+const blocked = () => new BlockedError('MusicBrainz is not answering requests from this network');
 
 // Demo mode (open the page with ?demo): artist search and lookup use a few made-up test
 // artists from data/demo/artists.json and send nothing to MusicBrainz, ListenBrainz or
@@ -29,21 +40,32 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 function mbFetch(path, signal) {
   const url = `${MB}${path}${path.includes('?') ? '&' : '?'}fmt=json`;
   if (cache.has(url)) return cache.get(url);
+  if (Date.now() < BLOCK.until) return Promise.reject(blocked());
   const run = queue.then(async () => {
+    let silent = 0;
     for (let attempt = 0; ; attempt++) {
       signal?.throwIfAborted();
+      if (Date.now() < BLOCK.until) throw blocked();
       await sleep(Math.max(0, lastRequest + REQUEST_GAP - Date.now()), signal);
       lastRequest = Date.now();
+      const limit = new AbortController(), timer = setTimeout(() => limit.abort(), TIMEOUT);
+      const stop = () => limit.abort();
+      signal?.addEventListener('abort', stop, { once: true });
       let response;
-      try { response = await fetch(url, { signal, headers: { Accept: 'application/json' } }); }
-      catch (error) {   // a refused request can surface as a network error: treat it as "busy"
-        if (error.name === 'AbortError') throw error;
-        if (attempt < RETRIES) { await sleep(1200 * (attempt + 1), signal); continue; }
-        throw new BusyError('MusicBrainz could not be reached');
+      try { response = await fetch(url, { signal: limit.signal, headers: { Accept: 'application/json' } }); }
+      catch (error) {   // no answer in time, or a refused connection
+        if (signal?.aborted) throw signal.reason ?? error;
+        if (++silent < 2) { await sleep(1500, signal); continue; }
+        BLOCK.until = Date.now() + BLOCK.coolDown;
+        throw blocked();
+      } finally { clearTimeout(timer); signal?.removeEventListener('abort', stop); }
+      if (response.ok) { BLOCK.busyInARow = 0; return response.json(); }
+      if ((response.status === 503 || response.status === 429) && attempt < BUSY_RETRIES) { await sleep(1200 * (attempt + 1), signal); continue; }   // busy: back off and retry
+      if (response.status === 503 || response.status === 429) {
+        if (++BLOCK.busyInARow >= 2) { BLOCK.until = Date.now() + BLOCK.coolDown; throw blocked(); }
+        throw new BusyError('MusicBrainz is busy');
       }
-      if (response.ok) return response.json();
-      if ((response.status === 503 || response.status === 429) && attempt < RETRIES) { await sleep(1200 * (attempt + 1), signal); continue; }   // busy: back off and retry
-      throw response.status === 503 ? new BusyError('MusicBrainz is busy') : new Error(`MusicBrainz answered ${response.status}`);
+      throw new Error(`MusicBrainz answered ${response.status}`);
     }
   });
   queue = run.catch(() => {});
