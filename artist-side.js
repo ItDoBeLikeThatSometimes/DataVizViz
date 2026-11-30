@@ -1,7 +1,8 @@
 // Side B: an artist's genre fingerprint. The record is cut into slices, one per top-level
 // genre family the artist is tagged with (coloured as on side A); each slice holds the
 // artist's genres in that family. Distance from the centre shows how strongly MusicBrainz
-// users tag the artist with a genre (most votes nearest the label), dot size repeats it.
+// users tag the artist with a genre (most votes nearest the label), dot size repeats it:
+// a dot's area is proportional to its votes (Tufte's lie factor 1), see DOT.
 // Same view interface as the radial drill-down (layout / draw / highlight).
 import { svgElement } from './svg.js';
 import { drawVinyl } from './radial-view.js';
@@ -13,6 +14,11 @@ const R_IN = 150, R_OUT = 370;          // radius of the most-voted and the leas
 const CHAR_WIDTH = 0.52;
 const deg = rad => rad * 180 / Math.PI;
 const LABEL = '#d9d4c4';
+// Dot radius = DOT.max × √(votes / most votes), so area is proportional to votes. Dots
+// never shrink below DOT.min (to stay visible and clickable); only genres with very few
+// votes next to a much stronger one reach that floor, and the note says so.
+export const DOT = { max: 10, min: 2.5 };
+export const dotRadius = (count, max, k = 1) => Math.max(DOT.min, DOT.max * Math.sqrt(count / Math.max(1, max))) * k;
 
 // Slice colours for the colour-blind safe mode. Slices only touch their neighbours (and the
 // last touches the first), so each pair of touching slices gets two Okabe–Ito colours that
@@ -94,7 +100,7 @@ export function layoutArtist(model, artist) {
     f.genres.forEach((g, i) => {
       const a = families.length === 1 && f.genres.length > 1 ? start + (i + 0.5) * span / f.genres.length : start + pad + (i + 0.5) * step;
       const r = R_IN + (1 - (g.count - min) / Math.max(1, max - min)) * (R_OUT - R_IN);
-      nodes.push({ id: g.id, genre: g.genre, count: g.count, family: f.id, color: f.color, angle: a, r, dx: r * Math.cos(a), dy: r * Math.sin(a), size: (3.5 + 6.5 * Math.sqrt(g.count / max)) * k });
+      nodes.push({ id: g.id, genre: g.genre, count: g.count, family: f.id, color: f.color, angle: a, r, dx: r * Math.cos(a), dy: r * Math.sin(a), size: dotRadius(g.count, max, k) });
     });
     angle = end;
   }
@@ -136,12 +142,12 @@ export const artistView = {
   id: 'artist',
   title: 'SIDE B / ARTIST FINGERPRINT',
   fit: true, minScale: 0.3, maxFit: 1.25,
-  legend: '<span>Slices: top-level genre families</span><span>Nearer the label: more MusicBrainz votes for that genre</span><span class="radial-hint">Click a genre to flip back to side A and travel there</span>',
+  legend: '<span>Slices: top-level genre families</span><span>Nearer the label: more MusicBrainz votes for that genre</span><span>Dot area: proportional to votes</span><span class="radial-hint">Click a genre to flip back to side A and travel there</span>',
   layout: (graph, { model, artist }) => layoutArtist(model, artist),
   listed: layout => layout.nodes.map(n => n.genre),
   countText: layout => `${layout.artist.name} · ${layout.nodes.length} ${layout.nodes.length === 1 ? 'genre' : 'genres'} in ${layout.slices.length} ${layout.slices.length === 1 ? 'family' : 'families'}`,
   note: (graph, layout) => layout.nodes.length
-    ? `The genres MusicBrainz users have tagged ${layout.artist.name} with, grouped by top-level genre. The closer a genre sits to the label, the more votes it has (most: ${layout.max}).${layout.hidden ? ` ${layout.hidden} genres with a single vote are left out.` : ''} Click a genre to go to it on side A.`
+    ? `The genres MusicBrainz users have tagged ${layout.artist.name} with, grouped by top-level genre. The closer a genre sits to the label, the more votes it has (most: ${layout.max}); a dot's area is proportional to its votes${layout.nodes.some(n => n.count / layout.max < (DOT.min / DOT.max) ** 2) ? ` (dots for very few votes are kept at a minimum size so they stay visible)` : ''}.${layout.hidden ? ` ${layout.hidden} genres with a single vote are left out.` : ''} Click a genre to go to it on side A.`
     : `MusicBrainz has no genre votes for ${layout.artist.name} yet. Anyone with a MusicBrainz account can add them on the artist's page.`,
 
   draw({ defs, world, layout, model }) {

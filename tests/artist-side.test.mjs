@@ -113,3 +113,10 @@ test('colour-blind safe side B: touching slices always get a checked pair, disti
   const same = safeSliceColors(2, [1, 1]);
   assert(ringOk(same) && same[0] === 1 && same[1] !== 1);
 });
+
+test('side B dot area is proportional to votes (lie factor 1) above the visibility floor', async () => {
+  const { dotRadius, DOT } = await import('../artist-side.js');
+  const lie = (a, b, max) => ((dotRadius(b, max) ** 2 - dotRadius(a, max) ** 2) / dotRadius(a, max) ** 2) / ((b - a) / a);
+  for (const [a, b, max] of [[2, 19, 19], [5, 19, 19], [9, 18, 18], [4, 40, 40]]) assert(Math.abs(lie(a, b, max) - 1) < 1e-9, `${a} → ${b} of ${max}`);
+  assert.equal(dotRadius(1, 400), DOT.min);   // far below the strongest genre: kept visible
+});
