@@ -565,7 +565,8 @@ function fillPanel(animated, arrival = animated) {
   const key = state.artist ? `artist:${state.artist.id}:${artistSummary ? 1 : 0}:${model.colorMode}` : `genre:${id}:${genreInfo ? 1 : 0}${genreTracks ? 1 : 0}`;
   if (!arrival && el.dataset.shown === key) return;
   if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo, autoplay: arrival,
-    families: layout?.mode === 'artist' ? layout.slices.map(s => ({ name: s.name, percent: s.percent, color: s.color })) : [],
+    families: layout?.mode === 'artist' ? layout.slices.map(s => ({ id: s.id, name: s.name, percent: s.percent, votes: s.votes, color: s.color })) : [],
+    onFamily: id => focusFamily(id),
     colorOf: g => (layout?.mode === 'artist' && layout.byId.get(g.id)?.color) || model.colorOf(g) });   // match the slices
   else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id, genreTracks), { onTravel: travelTo, onArtist: showArtist, autoplay: arrival });
   else return;
@@ -793,7 +794,7 @@ function render() {
 }
 
 function drawChart() {
-  chart.replaceChildren();
+  chart.replaceChildren(); focusedFamily = '';
   chart.append(svgElement('title', {}, 'Music genres from MusicBrainz'), svgElement('desc', {}, `${graph.nodes.length} genres and ${graph.edges.length} subgenre and fusion links. Use the genre list below the chart for keyboard navigation.`));
   const defs = svgElement('defs');
   world = svgElement('g', { id: 'graph-world' });
@@ -1057,9 +1058,30 @@ document.addEventListener('mousemove', event => {
   if (Math.hypot(dx, dy) > 4) dragged = true;
   if (dragged) { chart.classList.add('dragging'); container.scrollLeft = drag.left - dx; container.scrollTop = drag.top - dy; $('tooltip').hidden = true; moveLens(); }
 });
+// Side B: one family highlighted on the record and in the window's share list at once.
+let focusedFamily = '';
+function focusFamily(id, event = null) {
+  if (!state.artist || !layout?.slices) return;
+  if (id !== focusedFamily) {
+    focusedFamily = id;
+    artistView.highlightFamily(world, id);
+    for (const li of document.querySelectorAll('#genre-panel .gp-shares li')) li.classList.toggle('active', li.dataset.family === id);
+  }
+  const tooltip = $('tooltip'), s = id && layout.slices.find(x => x.id === id);
+  if (!s || !event) { if (!event) tooltip.hidden = true; return; }
+  tooltip.innerHTML = `<strong style="color:${s.color}">${escapeHtml(s.name)}</strong><span>${s.percent}% of the votes · ${s.votes} ${s.votes === 1 ? 'vote' : 'votes'} · ${s.genres.length} ${s.genres.length === 1 ? 'genre' : 'genres'}</span>`;
+  tooltip.hidden = false;
+  tooltip.style.left = `${Math.min(event.clientX + 16, window.innerWidth - tooltip.offsetWidth - 12)}px`;
+  tooltip.style.top = `${Math.min(event.clientY + 16, window.innerHeight - tooltip.offsetHeight - 12)}px`;
+}
+
 chart.addEventListener('mousemove', event => {
   pointer = { x: event.clientX, y: event.clientY };
   if (drag) return;
+  // Side B: the slice under the pointer (when no genre is) highlights its family.
+  const slice = state.artist && !event.target.closest('.graph-node') ? event.target.closest('.artist-slice') : null;
+  if (slice) { focusFamily(slice.dataset.family, event); moveLens(); return; }
+  if (focusedFamily) focusFamily('');
   const target = pick(event.target, event.clientX, event.clientY);
   const id = target?.dataset.id || target?.dataset.target || '';
   if (id !== hoveredId) { hoveredId = id; view.highlight(world, layout, id || state.selectedId); }
@@ -1074,7 +1096,7 @@ document.addEventListener('mouseup', event => {
     if (target) travelTo(target.dataset.id ?? target.dataset.target);   // '' = All genres
   }
 });
-const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; pointer = null; moveLens(); $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
+const clearHover = () => { drag = null; chart.classList.remove('dragging'); hoveredId = ''; if (focusedFamily) focusFamily(''); pointer = null; moveLens(); $('tooltip').hidden = true; if (world) view.highlight(world, layout, state.selectedId); };
 // "/" jumps to the search box (unless typing somewhere already).
 document.addEventListener('keydown', event => {
   if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;

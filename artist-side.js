@@ -171,7 +171,7 @@ export const artistView = {
   id: 'artist',
   title: 'SIDE B / ARTIST FINGERPRINT',
   fit: true, minScale: 0.3, maxFit: 1.25,
-  legend: '<span>Slice: a top-level family’s share of the artist’s genre votes (adds up to 100%)</span><span>Nearer the label: more MusicBrainz votes for that genre</span><span>Dot area: proportional to votes</span><span class="radial-hint">Click a genre to flip back to side A and travel there</span>',
+  legend: '<span>Slice: a top-level family’s share of the artist’s genre votes (adds up to 100%; hover a slice, or see the list in the window)</span><span>Nearer the label: more MusicBrainz votes for that genre</span><span>Dot area: proportional to votes</span><span class="radial-hint">Click a genre to flip back to side A and travel there</span>',
   layout: (graph, { model, artist }) => layoutArtist(model, artist),
   listed: layout => layout.nodes.map(n => n.genre),
   countText: layout => `${layout.artist.name} · ${layout.nodes.length} ${layout.nodes.length === 1 ? 'genre' : 'genres'} in ${layout.slices.length} ${layout.slices.length === 1 ? 'family' : 'families'}`,
@@ -183,25 +183,15 @@ export const artistView = {
     const { x: cx, y: cy } = layout.center, k = layout.emphasis;
     world.append(drawVinyl(defs, layout, model));
     const guides = svgElement('g', { class: 'artist-guides' });
-    // Family slices: a faint wedge per family, its name curved along the band between the
-    // paper label's run-out and the wedge, where no genre dot (nearest at rIn) or the
-    // artist's name (on the paper label) can reach it. Names read left to right: along the
-    // top of the band in the upper half, along its bottom in the lower half. A name that
-    // does not fit its slice is left out (the slice's genres and the legend still name it).
-    const famSize = 10.5 * Math.min(k, 1.25), famR = (layout.vinyl.labelR + 10 * k + layout.rIn - 28) / 2;
-    layout.slices.forEach((s, i) => {
-      guides.append(svgElement('path', { d: arcPath(cx, cy, layout.rIn - 28, layout.rOut + 26, s.start, s.end), fill: s.color, 'fill-opacity': 0.07, stroke: s.color, 'stroke-opacity': 0.35, 'stroke-width': 1 }));
-      const name = `${s.name.toUpperCase()} ${s.percent}%`, span = Math.min(s.end - s.start, 2 * Math.PI - 0.2) - 0.08;
-      if (name.length * famSize * 0.72 > famR * span) return;
-      const mid = (s.start + s.end) / 2, lower = Math.sin(mid) > 0.2;
-      const [a0, a1] = lower ? [mid + span / 2, mid - span / 2] : [mid - span / 2, mid + span / 2];
-      const pt = a => `${cx + famR * Math.cos(a)},${cy + famR * Math.sin(a)}`;
-      const id = `artist-family-path-${i}`;
-      defs.append(svgElement('path', { id, d: `M${pt(a0)} A${famR},${famR} 0 ${span > Math.PI ? 1 : 0},${lower ? 0 : 1} ${pt(a1)}` }));
-      const t = svgElement('text', { class: 'artist-family', fill: s.color, 'font-size': famSize, 'dominant-baseline': 'middle' });
-      t.append(svgElement('textPath', { href: `#${id}`, startOffset: '50%', 'text-anchor': 'middle' }, name));
-      guides.append(t);
-    });
+    // Family slices: a faint wedge per family. Their names and shares are not printed on the
+    // record (a thin slice has no room, and labelling only some would be inconsistent); the
+    // window lists every family with its colour and share, and hovering a slice or a row
+    // highlights the family in both and shows its name, share and votes (see highlightFamily).
+    for (const s of layout.slices) {
+      const wedge = svgElement('path', { d: arcPath(cx, cy, layout.rIn - 28, layout.rOut + 26, s.start, s.end), class: 'artist-slice', 'data-family': s.id,
+        fill: s.color, 'fill-opacity': 0.07, stroke: s.color, 'stroke-opacity': 0.35, 'stroke-width': 1 });
+      guides.append(wedge);
+    }
     // Vote scale: rings for the most and the fewest votes, labelled along the ring in the
     // widest gap between genres, so no genre's label runs over them.
     const votes = n => `${n} ${n === 1 ? 'vote' : 'votes'}`;
@@ -218,7 +208,7 @@ export const artistView = {
     const nodes = svgElement('g', { class: 'nodes' });
     for (const n of layout.nodes) {
       const left = Math.cos(n.angle) < -1e-9;
-      const g = svgElement('g', { class: 'graph-node artist-node', 'data-id': n.id, transform: `translate(${n.x},${n.y})`, 'aria-hidden': 'true' });
+      const g = svgElement('g', { class: 'graph-node artist-node', 'data-id': n.id, 'data-family': n.family, transform: `translate(${n.x},${n.y})`, 'aria-hidden': 'true' });
       g.append(svgElement('circle', { class: 'hit-area', r: Math.max(n.size + 6, 10), fill: 'transparent' }));
       g.append(svgElement('circle', { class: 'node-dot', r: n.size, fill: n.color, 'fill-opacity': 0.85, stroke: n.color, 'stroke-width': 1.4 }));
       const label = svgElement('text', { class: 'graph-label', x: left ? -n.size - 6 * k : n.size + 6 * k, y: 4 * k, 'text-anchor': left ? 'end' : 'start',
@@ -252,5 +242,16 @@ export const artistView = {
       g.classList.toggle('selected-node', g.dataset.id === id);
       g.style.opacity = !id || !layout.byId.has(id) || g.dataset.id === id ? '' : '.35';
     }
+  },
+
+  // One family stands out: its slice brighter, the other slices and their genres faded
+  // ('' clears it). Used when hovering a slice or a row in the window's share list.
+  highlightFamily(world, familyId) {
+    for (const wedge of world.querySelectorAll('.artist-slice')) {
+      const on = wedge.dataset.family === familyId;
+      wedge.setAttribute('fill-opacity', on ? 0.2 : familyId ? 0.03 : 0.07);
+      wedge.setAttribute('stroke-opacity', on ? 0.9 : familyId ? 0.15 : 0.35);
+    }
+    for (const g of world.querySelectorAll('.artist-node')) g.classList.toggle('family-faded', !!familyId && g.dataset.family !== familyId);
   },
 };

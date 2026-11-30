@@ -236,7 +236,6 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 /* Side B: artist fingerprint */
 .artist-scale { fill:none; stroke:#4b5745; stroke-dasharray:2 5; }
 .artist-scale-label { fill:#8f9a86; }
-.artist-family { font-weight:700; letter-spacing:.1em; paint-order:stroke; stroke:#0b0e0c; stroke-width:4px; stroke-linejoin:round; }
 .artist-name { fill:#e5e4d4; font-family:Georgia,serif; paint-order:stroke; stroke:#111613; stroke-width:4px; }
 .artist-empty { fill:#8f9a86; font-size:13px; }
 .artist-node { cursor:pointer; transition:opacity .16s; }
@@ -325,3 +324,7 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .gp-shares li { display:flex; align-items:center; gap:8px; }
 .gp-shares i { width:10px; height:10px; border-radius:2px; background:var(--dot); flex:none; }
 .gp-shares b { margin-left:auto; font-weight:700; color:var(--paper); font-variant-numeric:tabular-nums; }
+.artist-node.family-faded { opacity:.25; }
+.artist-slice { transition:fill-opacity .12s, stroke-opacity .12s; }
+.gp-shares li { padding:3px 6px; margin:0 -6px; border-radius:4px; cursor:default; outline:none; }
+.gp-shares li.active, .gp-shares li:focus-visible { background:#263424; }

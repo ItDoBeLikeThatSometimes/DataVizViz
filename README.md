@@ -107,8 +107,9 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   artist flips the record over to side B: the artist's **genre fingerprint**. The record is cut
   into slices, one per top-level genre family the artist is tagged with (coloured as on side
   A). The slices are a pie of the votes: each family's angle is its share of the artist's
-  genre votes, printed as a percentage (rounded so the numbers add up to 100) on the slice
-  where it fits and always in the window. Genres closer to the label have more MusicBrainz
+  genre votes. The shares (rounded so they add up to 100) are listed in the window, not on
+  the record, so no slice is labelled and another left out; hovering a slice shows its
+  family, share and votes, and slices and list rows highlight each other. Genres closer to the label have more MusicBrainz
   votes, and a dot's area is proportional to its votes. Where a thin slice holds several weak
   genres, the labels that would collide are hidden and show on hover. The
   window on the right shows the artist's Wikipedia summary, facts, genres with vote counts and
