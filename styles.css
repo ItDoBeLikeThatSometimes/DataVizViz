@@ -328,3 +328,7 @@ h1 { font-size:48px; margin-top:16px; margin-bottom:14px; }
 .artist-slice { transition:fill-opacity .12s, stroke-opacity .12s; }
 .gp-shares li { padding:3px 6px; margin:0 -6px; border-radius:4px; cursor:default; outline:none; }
 .gp-shares li.active, .gp-shares li:focus-visible { background:#263424; }
+.gp-shares li span { display:flex; flex-direction:column; }
+.gp-shares li small { color:#8f9a86; font-size:11px; }
+.gp-shares li { align-items:flex-start; }
+.gp-shares li i { margin-top:4px; }

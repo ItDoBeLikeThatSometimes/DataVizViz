@@ -131,7 +131,11 @@ The atlas has one view, after Yee, Fisher, Dhamija & Hearst (2001).
   scroll pans; **Reset view** returns. With the chart focused: arrow keys pan, + / − zoom,
   Home / 0 reset, Escape clears the selection. **Export SVG** downloads the drawing.
 - **Colours** (menu at the top right of the chart): colour is a secondary cue (every genre is
-  labelled, and hue cannot tell 114 families apart). *Original*: 16 pastels cycled over the
+  labelled, and hue cannot tell 114 families apart). Within one view a colour always means one
+  family: on side B, families get their own colour in order of votes until the colours run
+  out and the rest share a light-grey "Other families" slice (listed in the window); in an
+  original-colour genre view, a family whose colour is already used there is drawn as a grey
+  hollow "other family". *Original*: 16 pastels cycled over the
   families, lively but not colour-blind safe. *Same family vs other (colour-blind safe)*: the
   drill-down only shows whether a genre shares the centre genre's family (filled, in its
   colour) or not (hollow, grey), and arrow direction is shown by lightness, so nothing relies

@@ -29,6 +29,10 @@ export const dotRadius = (count, max, k = 1) => Math.max(DOT.min, DOT.max * Math
 // equal colours side by side; colours repeat only with more than seven families, never on
 // touching slices. Every slice is also labelled with its family's name.
 export const SAFE_SLICE_COLORS = OKABE_ITO;
+// "Other families": a light grey that passes the same checks next to all seven Okabe–Ito
+// colours (CVD ΔE ≥ 14.6, normal vision ≥ 16.2) and reads as neutral in both modes.
+export const OTHER_SLICE_COLOR = '#d4d8cf';
+export const OTHER_FAMILIES = '__other_families';
 const PASS = ['0111111', '1011111', '1101110', '1110111', '1111011', '1111101', '1101110'].map(row => [...row].map(Number));
 /**
  * Colour indexes for n slices in a ring, every touching pair (and last–first) passing.
@@ -80,7 +84,20 @@ export function layoutArtist(model, artist) {
     if (!byFamily.has(fid)) byFamily.set(fid, { id: fid, name: model.familyById.get(fid)?.name ?? 'Other', color: model.colorOf(g.genre), genres: [], votes: 0 });
     const f = byFamily.get(fid); f.genres.push(g); f.votes += g.count;
   }
-  const families = [...byFamily.values()].sort((a, b) => (a.id === NO_PARENT_FAMILY) - (b.id === NO_PARENT_FAMILY) || b.votes - a.votes || a.name.localeCompare(b.name));
+  const ranked = [...byFamily.values()].sort((a, b) => (a.id === NO_PARENT_FAMILY) - (b.id === NO_PARENT_FAMILY) || b.votes - a.votes || a.name.localeCompare(b.name));
+  // One colour means one family. Families get their own colour in order of votes until the
+  // colours run out (colour-blind safe mode: the seven Okabe–Ito colours; original mode:
+  // until a family's colour is already in use on this record); the rest, and genres
+  // without a family, share one light-grey "Other families" slice.
+  const coloured = [], folded = [], used = new Set();
+  for (const f of ranked) {
+    const fits = f.id !== NO_PARENT_FAMILY && (model.colorMode === 'relation' ? coloured.length < SAFE_SLICE_COLORS.length : !used.has(f.color));
+    if (fits) { coloured.push(f); used.add(f.color); } else folded.push(f);
+  }
+  const families = [...coloured];
+  if (folded.length) families.push({ id: OTHER_FAMILIES, name: 'Other families', color: OTHER_SLICE_COLOR, other: true,
+    genres: folded.flatMap(f => f.genres), votes: folded.reduce((n, f) => n + f.votes, 0),
+    members: folded.map(f => ({ id: f.id, name: f.name, votes: f.votes })) });
   const totalVotes = families.reduce((n, f) => n + f.votes, 0) || 1;
   // Printed percentages, rounded so they still add up to 100 (largest remainder).
   const exact = families.map(f => 100 * f.votes / totalVotes), floor = exact.map(Math.floor);
@@ -89,11 +106,12 @@ export function layoutArtist(model, artist) {
   families.forEach((f, i) => { f.percent = floor[i]; });
   // Colour-blind safe mode: Okabe–Ito slice colours, each family keeping its colour where
   // the touching-slice rule allows; a changed colour is remembered for the whole app.
-  if (model.colorMode === 'relation') {
-    const preferred = families.map(f => SAFE_SLICE_COLORS.indexOf(model.familyById.get(f.id)?.color));
-    safeSliceColors(families.length, preferred).forEach((c, i) => {
-      families[i].color = SAFE_SLICE_COLORS[c];
-      model.setFamilyColor?.(families[i].id, SAFE_SLICE_COLORS[c]);
+  // (The light grey of "Other families" passes next to every Okabe–Ito colour.)
+  if (model.colorMode === 'relation' && coloured.length) {
+    const preferred = coloured.map(f => SAFE_SLICE_COLORS.indexOf(model.familyById.get(f.id)?.color));
+    safeSliceColors(coloured.length, preferred).forEach((c, i) => {
+      coloured[i].color = SAFE_SLICE_COLORS[c];
+      model.setFamilyColor?.(coloured[i].id, SAFE_SLICE_COLORS[c]);
     });
   }
   let angle = -Math.PI / 2;

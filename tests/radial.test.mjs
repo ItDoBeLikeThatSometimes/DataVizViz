@@ -177,3 +177,20 @@ test('overview dot sizes are graduated: four ordered classes, every family in on
   const counts = model.families.filter(f => f.id !== '__no_parent').map(f => sizeClass(f.count).label);
   assert.deepEqual(SIZE_CLASSES.map(c => counts.filter(l => l === c.label).length), [68, 30, 12, 4]);
 });
+
+test('original colours: within a genre view no two coloured families share a colour', async () => {
+  const { clashingFamilies } = await import('../radial-view.js');
+  model.setColorMode('original');
+  let greyed = 0;
+  for (const g of model.genres) {
+    const layout = layoutRadial(model, { center: g.id });
+    if (layout.mode !== 'focus') continue;
+    const clash = clashingFamilies(layout, model);
+    greyed += clash.size;
+    const coloured = [...new Set(layout.nodes.filter(n => n.genre && !clash.has(n.genre.family)).map(n => n.genre.family))];
+    const colours = coloured.map(f => model.colorOf({ family: f }));
+    assert.equal(new Set(colours).size, colours.length, g.name);
+    assert(!clash.has(layout.focus.family), 'the centre genre keeps its colour');
+  }
+  assert(greyed > 0);
+});

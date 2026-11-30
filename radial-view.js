@@ -16,8 +16,9 @@ const arrows = model => ARROWS[(model?.colorMode ?? 'original') === 'original' ?
 // its colour) from "another family" (hollow, grey, dimmer label), by fill and lightness
 // rather than hue; without a centre (the overview, search matches) colour has no job there
 // and every genre is grey.
-function nodeStyle(g, layout, model, isCenter) {
+function nodeStyle(g, layout, model, isCenter, clash = new Set()) {
   if (model.colorMode !== 'relation') {
+    if (clash.has(g.family)) return { color: OTHER_COLOR, filled: false, label: '#98a294' };
     const color = model.colorOf(g);
     return { color, filled: isCenter || g.level === 0, label: g.level === 0 ? color : '#e5e4d4' };
   }
@@ -28,6 +29,25 @@ function nodeStyle(g, layout, model, isCenter) {
 }
 let legendModel = null;   // the model the legend's arrow colours follow (set when drawing)
 let legendMode = '';      // the layout mode last drawn (the overview adds the size classes)
+let legendClash = false;  // the last drawing greyed a family whose colour was already in use
+
+// One colour means one family within a view. The original palette has 16 colours for 114
+// families, so in a genre view two families can share one; then the more prominent keeps
+// it (the centre genre's family first, then families with more genres in the view) and
+// the other is drawn as a grey, hollow "other family". Returns the families greyed out.
+export function clashingFamilies(layout, model) {
+  if (model.colorMode !== 'original' || layout.mode === 'overview') return new Set();
+  const count = new Map();
+  for (const n of layout.nodes) if (n.genre) count.set(n.genre.family, (count.get(n.genre.family) ?? 0) + 1);
+  const centre = layout.focus?.family;
+  const order = [...count.keys()].sort((a, b) => (b === centre) - (a === centre) || count.get(b) - count.get(a) || String(a).localeCompare(String(b)));
+  const owner = new Map(), clash = new Set();
+  for (const f of order) {
+    const color = model.colorOf({ family: f });   // families without a colour of their own share the neutral one
+    if (owner.has(color)) clash.add(f); else owner.set(color, f);
+  }
+  return clash;
+}
 
 // Overview dot size: graduated symbols (classed, as in thematic cartography). The number of
 // genres below a top-level genre spans 2–359, too wide for dots whose area is proportional
@@ -144,7 +164,7 @@ export const radialView = {
   entry: null,
   get legend() {
     const a = arrows(legendModel), relation = legendModel?.colorMode === 'relation';
-    return `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="arrow-key" style="background:${a.in}"></i>Arrow into the centre genre</span><span><i class="arrow-key" style="background:${a.out}"></i>Arrow out of it</span>${relation ? `<span><i class="family-key"></i>Same family as the centre</span><span><i class="family-key family-key-other"></i>Another family</span>` : ''}${legendMode === 'overview' ? `<span class="size-key">Subgenres:${SIZE_CLASSES.map(c => `<span class="size-step"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="${c.r}"/></svg>${c.label}</span>`).join('')}</span>` : ''}<span class="radial-hint">+N: more branches below</span>`;
+    return `<span><i class="line-key"></i>Subgenre</span><span><i class="line-key line-dashed"></i>Fusion</span><span><i class="line-key line-dotted"></i>Influence</span><span><i class="arrow-key" style="background:${a.in}"></i>Arrow into the centre genre</span><span><i class="arrow-key" style="background:${a.out}"></i>Arrow out of it</span>${relation ? `<span><i class="family-key"></i>Same family as the centre</span><span><i class="family-key family-key-other"></i>Another family</span>` : ''}${legendClash ? `<span><i class="family-key family-key-other"></i>Another family whose colour is already used here</span>` : ''}${legendMode === 'overview' ? `<span class="size-key">Subgenres:${SIZE_CLASSES.map(c => `<span class="size-step"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="${c.r}"/></svg>${c.label}</span>`).join('')}</span>` : ''}<span class="radial-hint">+N: more branches below</span>`;
   },
   layout: (graph, { model, center, families, query }) => layoutRadial(model, { center, families, query }),
   listed: layout => layout.nodes.map(n => n.genre),
@@ -161,6 +181,8 @@ export const radialView = {
     if (radialView.entry?.mode === 'still') world.classList.add('radial-still');
     const { x: cx, y: cy } = layout.center, k = layout.emphasis ?? 1;
     legendModel = model; legendMode = layout.mode;
+    const clash = clashingFamilies(layout, model);
+    legendClash = clash.size > 0;
     const arrow = arrows(model);
     for (const [id, color] of [['radial-arrow-in', arrow.in], ['radial-arrow-out', arrow.out]]) {
       const marker = svgElement('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 9 * k, markerHeight: 9 * k, markerUnits: 'userSpaceOnUse', orient: 'auto' });
@@ -196,7 +218,7 @@ export const radialView = {
     const nodes = svgElement('g', { class: 'nodes' }), moves = [];
     for (const n of layout.nodes) {
       if (n.id === HOME_ID) { nodes.append(homeNode(n, k, model)); moves.push([nodes.lastChild, n]); continue; }
-      const g = n.genre, isCenter = n.ring === 0, left = Math.cos(n.angle) < -1e-9, style = nodeStyle(g, layout, model, isCenter), color = style.color;
+      const g = n.genre, isCenter = n.ring === 0, left = Math.cos(n.angle) < -1e-9, style = nodeStyle(g, layout, model, isCenter, clash), color = style.color;
       const group = svgElement('g', { class: `graph-node radial-node${isCenter ? ' radial-center' : ''}`, 'data-id': g.id, transform: `translate(${n.x},${n.y})`, 'aria-hidden': 'true' });
       // Relation mode without a centre (overview, search ring): every genre is grey, and
       // hovering one shows it in its family colour (see highlight).

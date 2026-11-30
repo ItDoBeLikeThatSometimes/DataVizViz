@@ -137,3 +137,28 @@ test('side B dot area is proportional to votes (lie factor 1) above the visibili
   for (const [a, b, max] of [[2, 19, 19], [5, 19, 19], [9, 18, 18], [4, 40, 40]]) assert(Math.abs(lie(a, b, max) - 1) < 1e-9, `${a} → ${b} of ${max}`);
   assert.equal(dotRadius(1, 400), DOT.min);   // far below the strongest genre: kept visible
 });
+
+test('side B: one colour per slice; extra families share one "Other families" slice', async () => {
+  const { OTHER_FAMILIES, SAFE_SLICE_COLORS } = await import('../artist-side.js');
+  let seed = 9; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const families = model.families.filter(f => f.id !== '__no_parent').slice(0, 40);
+  for (const mode of ['original', 'relation']) {
+    model.setColorMode(mode);
+    for (let s = 0; s < 40; s++) {
+      const genres = [];
+      for (const f of families.filter(() => rand() < 0.35)) {
+        const g = model.genres.find(x => x.connected && x.family === f.id && !genres.some(y => y.id === x.id));
+        if (g) genres.push({ id: g.id, name: g.mbName, count: 2 + Math.floor(rand() * 20) });
+      }
+      if (!genres.length) continue;
+      const layout = layoutArtist(model, { name: 'T', genres });
+      const colours = layout.slices.map(sl => sl.color);
+      assert.equal(new Set(colours).size, colours.length, `${mode}: every slice has its own colour`);
+      assert(layout.slices.filter(sl => sl.id === OTHER_FAMILIES).length <= 1);
+      if (mode === 'relation') assert(layout.slices.filter(sl => sl.id !== OTHER_FAMILIES).length <= SAFE_SLICE_COLORS.length);
+      const total = layout.nodes.reduce((a, n) => a + n.count, 0);
+      for (const sl of layout.slices) assert(Math.abs((sl.end - sl.start) / (2 * Math.PI) - sl.genres.reduce((a, g) => a + g.count, 0) / total) < 1e-9);
+    }
+  }
+  model.setColorMode('original');
+});

@@ -565,7 +565,7 @@ function fillPanel(animated, arrival = animated) {
   const key = state.artist ? `artist:${state.artist.id}:${artistSummary ? 1 : 0}:${model.colorMode}` : `genre:${id}:${genreInfo ? 1 : 0}${genreTracks ? 1 : 0}`;
   if (!arrival && el.dataset.shown === key) return;
   if (state.artist) renderArtistPanel(el, state.artist, artistSummary, { model, onTravel: travelTo, autoplay: arrival,
-    families: layout?.mode === 'artist' ? layout.slices.map(s => ({ id: s.id, name: s.name, percent: s.percent, votes: s.votes, color: s.color })) : [],
+    families: layout?.mode === 'artist' ? layout.slices.map(s => ({ id: s.id, name: s.name, percent: s.percent, votes: s.votes, color: s.color, members: s.members })) : [],
     onFamily: id => focusFamily(id),
     colorOf: g => (layout?.mode === 'artist' && layout.byId.get(g.id)?.color) || model.colorOf(g) });   // match the slices
   else if (model.byId.has(id)) renderGenrePanel(el, panelContent(model, genreInfo, id, genreTracks), { onTravel: travelTo, onArtist: showArtist, autoplay: arrival });
@@ -1069,7 +1069,7 @@ function focusFamily(id, event = null) {
   }
   const tooltip = $('tooltip'), s = id && layout.slices.find(x => x.id === id);
   if (!s || !event) { if (!event) tooltip.hidden = true; return; }
-  tooltip.innerHTML = `<strong style="color:${s.color}">${escapeHtml(s.name)}</strong><span>${s.percent}% of the votes · ${s.votes} ${s.votes === 1 ? 'vote' : 'votes'} · ${s.genres.length} ${s.genres.length === 1 ? 'genre' : 'genres'}</span>`;
+  tooltip.innerHTML = `<strong style="color:${s.color}">${escapeHtml(s.name)}</strong><span>${s.percent}% of the votes · ${s.votes} ${s.votes === 1 ? 'vote' : 'votes'} · ${s.genres.length} ${s.genres.length === 1 ? 'genre' : 'genres'}</span>${s.members ? `<span>${s.members.map(m => `${escapeHtml(m.name)} (${m.votes})`).join(', ')}</span>` : ''}`;
   tooltip.hidden = false;
   tooltip.style.left = `${Math.min(event.clientX + 16, window.innerWidth - tooltip.offsetWidth - 12)}px`;
   tooltip.style.top = `${Math.min(event.clientY + 16, window.innerHeight - tooltip.offsetHeight - 12)}px`;
